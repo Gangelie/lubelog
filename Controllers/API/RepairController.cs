@@ -163,6 +163,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/repairrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteRepairRecord(int id)
         {
             var existingRecord = _collisionRecordDataAccess.GetCollisionRecordById(id);
@@ -193,10 +194,12 @@ namespace CarCareTracker.Controllers
         [HttpPut]
         [Route("/api/vehicle/repairrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateRepairRecordJson([FromBody] GenericRecordExportModel input) => UpdateRepairRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/repairrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateRepairRecord(GenericRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||

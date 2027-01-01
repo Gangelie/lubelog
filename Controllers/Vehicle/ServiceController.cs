@@ -24,6 +24,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Service/_ServiceRecords", result);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveServiceRecordToVehicleId(ServiceRecordInput serviceRecord)
         {
             //security check.
@@ -31,6 +32,15 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
+            //parts are always taken from the stored record.
+            var storedRecord = serviceRecord.Id == default ? null : _serviceRecordDataAccess.GetServiceRecordById(serviceRecord.Id);
+            var supplyChanges = GetSupplyChanges(serviceRecord.Id, serviceRecord.VehicleId, storedRecord?.Id ?? default, storedRecord?.VehicleId ?? default, storedRecord?.RequisitionHistory, serviceRecord.DeletedRequisitionHistory, serviceRecord.Supplies);
+            if (supplyChanges.Error != string.Empty)
+            {
+                return Json(OperationResponse.Failed(supplyChanges.Error));
+            }
+            serviceRecord.RequisitionHistory = supplyChanges.Retained;
+            serviceRecord.DeletedRequisitionHistory = supplyChanges.Returned;
             //move files from temp.
             serviceRecord.Files = serviceRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
             if (serviceRecord.Supplies.Any())
@@ -124,6 +134,7 @@ namespace CarCareTracker.Controllers
             return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteServiceRecordById(int serviceRecordId)
         {
             var result = DeleteServiceRecordWithChecks(serviceRecordId);

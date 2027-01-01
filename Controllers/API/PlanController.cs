@@ -190,6 +190,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/planrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeletePlanRecord(int id)
         {
             var existingRecord = _planRecordDataAccess.GetPlanRecordById(id);
@@ -204,8 +205,8 @@ namespace CarCareTracker.Controllers
                 Response.StatusCode = 403;
                 return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
+            //restore any requisitioned supplies if it has not been converted to other record types.
+            if (existingRecord.RequisitionHistory.Any() && existingRecord.Progress != PlanProgress.Done)
             {
                 _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
             }
@@ -220,10 +221,12 @@ namespace CarCareTracker.Controllers
         [HttpPut]
         [Route("/api/vehicle/planrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdatePlanRecordJson([FromBody] PlanRecordExportModel input) => UpdatePlanRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/planrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdatePlanRecord(PlanRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||
@@ -273,6 +276,12 @@ namespace CarCareTracker.Controllers
                     {
                         Response.StatusCode = 403;
                         return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
+                    }
+                    if (existingRecord.Progress == PlanProgress.Done && existingRecord.RequisitionHistory.Any())
+                    {
+                        //parts belong to the record that was created when the plan was completed.
+                        Response.StatusCode = 400;
+                        return Json(OperationResponse.Failed("This plan is already completed"));
                     }
                     existingRecord.DateModified = DateTime.Now;
                     existingRecord.Description = input.Description;

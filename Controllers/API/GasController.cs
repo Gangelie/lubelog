@@ -217,6 +217,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/gasrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteGasRecord(int id)
         {
             var existingRecord = _gasRecordDataAccess.GetGasRecordById(id);
@@ -242,10 +243,12 @@ namespace CarCareTracker.Controllers
         [HttpPut]
         [Route("/api/vehicle/gasrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateGasRecordJson([FromBody] GasRecordExportModel input) => UpdateGasRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/gasrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateGasRecord(GasRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||

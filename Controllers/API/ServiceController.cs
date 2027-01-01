@@ -162,6 +162,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/servicerecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteServiceRecord(int id)
         {
             var existingRecord = _serviceRecordDataAccess.GetServiceRecordById(id);
@@ -192,10 +193,12 @@ namespace CarCareTracker.Controllers
         [HttpPut]
         [Route("/api/vehicle/servicerecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateServiceRecordJson([FromBody] GenericRecordExportModel input) => UpdateServiceRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/servicerecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateServiceRecord(GenericRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||

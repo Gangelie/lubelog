@@ -24,6 +24,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Collision/_CollisionRecords", result);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveCollisionRecordToVehicleId(CollisionRecordInput collisionRecord)
         {
             //security check.
@@ -31,6 +32,15 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
+            //parts are always taken from the stored record.
+            var storedRecord = collisionRecord.Id == default ? null : _collisionRecordDataAccess.GetCollisionRecordById(collisionRecord.Id);
+            var supplyChanges = GetSupplyChanges(collisionRecord.Id, collisionRecord.VehicleId, storedRecord?.Id ?? default, storedRecord?.VehicleId ?? default, storedRecord?.RequisitionHistory, collisionRecord.DeletedRequisitionHistory, collisionRecord.Supplies);
+            if (supplyChanges.Error != string.Empty)
+            {
+                return Json(OperationResponse.Failed(supplyChanges.Error));
+            }
+            collisionRecord.RequisitionHistory = supplyChanges.Retained;
+            collisionRecord.DeletedRequisitionHistory = supplyChanges.Returned;
             //move files from temp.
             collisionRecord.Files = collisionRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
             if (collisionRecord.Supplies.Any())
@@ -124,6 +134,7 @@ namespace CarCareTracker.Controllers
             return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteCollisionRecordById(int collisionRecordId)
         {
             var result = DeleteCollisionRecordWithChecks(collisionRecordId);

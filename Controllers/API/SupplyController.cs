@@ -186,6 +186,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/supplyrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteSupplyRecord(int id)
         {
             var existingRecord = _supplyRecordDataAccess.GetSupplyRecordById(id);
@@ -221,10 +222,12 @@ namespace CarCareTracker.Controllers
         [HttpPut]
         [Route("/api/vehicle/supplyrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateSupplyRecordJson([FromBody] SupplyRecordExportModel input) => UpdateSupplyRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/supplyrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateSupplyRecord(SupplyRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||

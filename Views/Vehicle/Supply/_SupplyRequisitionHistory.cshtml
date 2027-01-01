@@ -47,7 +47,7 @@
                                 </div>
                             </div>
                         </div>
-                        @if (usageHistory.Id != default)
+                        @if (usageHistory.Id != default && !Model.ReadOnly)
                         {
                             <button type="button" class="btn btn-danger" onclick="returnAssignedPart(@i, this, '@Model.CostInputId')"><i class="bi bi-trash"></i></button>
                         }

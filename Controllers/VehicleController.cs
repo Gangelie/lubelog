@@ -713,6 +713,7 @@ namespace CarCareTracker.Controllers
             var result = _vehicleLogic.GetMaxMileage(vehicleId);
             return Json(result);
         }
+        [InventoryLockFilter]
         public IActionResult MoveRecord(int recordId, ImportMode source, ImportMode destination)
         {
             var genericRecord = new GenericRecord();
@@ -766,6 +767,7 @@ namespace CarCareTracker.Controllers
             }
             return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
         }
+        [InventoryLockFilter]
         public IActionResult MoveRecords(List<int> recordIds, ImportMode source, ImportMode destination)
         {
             var genericRecord = new GenericRecord();
@@ -826,6 +828,7 @@ namespace CarCareTracker.Controllers
             }
             return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
         }
+        [InventoryLockFilter]
         public IActionResult DeleteRecords(List<int> recordIds, ImportMode importMode)
         {
             OperationResponse result = OperationResponse.Failed(StaticHelper.GenericErrorMessage);
@@ -1414,6 +1417,7 @@ namespace CarCareTracker.Controllers
             return PartialView("_GenericRecordModal", new GenericRecordEditModel() { DataType = dataType, RecordIds = recordIds, EditRecord = new GenericRecord { ExtraFields = extraFields } });
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult EditMultipleRecords(GenericRecordEditModel genericRecordEditModel)
         {
             var dateIsEdited = genericRecordEditModel.EditRecord.Date != default;

@@ -36,6 +36,67 @@ namespace CarCareTracker.Controllers
             }
             return results;
         }
+        /// <summary>
+        /// Checks requested supplies and returned parts of a record before anything is changed.
+        /// The client only chooses which stored parts are returned, it can neither add to nor modify them.
+        /// </summary>
+        /// <param name="recordId">Id sent by the client, zero for new records.</param>
+        /// <param name="vehicleId">Vehicle sent by the client, permissions for it have to be checked by the caller.</param>
+        private SupplyChanges GetSupplyChanges(int recordId, int vehicleId, int storedRecordId, int storedVehicleId, List<SupplyUsageHistory>? storedParts, List<SupplyUsageHistory> returnedParts, List<SupplyUsage> requestedSupplies)
+        {
+            SupplyChanges Failed(string message) => new SupplyChanges { Error = _translator.Translate(_config.GetUserConfig(User).UserLanguage, message) };
+            var result = new SupplyChanges();
+            if (recordId != default)
+            {
+                if (storedRecordId != recordId)
+                {
+                    return Failed("This record does not exist anymore");
+                }
+                if (storedVehicleId != vehicleId)
+                {
+                    return Failed("Access Denied");
+                }
+                result.Retained.AddRange(storedParts ?? new List<SupplyUsageHistory>());
+            }
+            foreach (SupplyUsageHistory returnedPart in returnedParts)
+            {
+                //every stored part can only be matched once.
+                var storedPart = result.Retained.FirstOrDefault(x => x.Id != default && x.Id == returnedPart.Id && x.Quantity == returnedPart.Quantity && x.Cost == returnedPart.Cost);
+                if (storedPart == null)
+                {
+                    return Failed("A returned part is not assigned to this record anymore. Please reload the record");
+                }
+                var supply = _supplyRecordDataAccess.GetSupplyRecordById(storedPart.Id);
+                if (supply != null && supply.Id != default && !CanUseSupply(supply))
+                {
+                    return Failed("Access Denied");
+                }
+                result.Retained.Remove(storedPart);
+                result.Returned.Add(storedPart);
+            }
+            foreach (var requestedSupply in requestedSupplies.GroupBy(x => x.SupplyId))
+            {
+                var supply = _supplyRecordDataAccess.GetSupplyRecordById(requestedSupply.Key);
+                if (supply == null || supply.Id == default)
+                {
+                    return Failed("A selected supply does not exist anymore");
+                }
+                if (!CanUseSupply(supply) || (supply.VehicleId == default && !_config.GetServerEnableShopSupplies()))
+                {
+                    return Failed("Access Denied");
+                }
+                if (requestedSupply.Any(x => x.Quantity <= 0) || requestedSupply.Sum(x => x.Quantity) > supply.Quantity)
+                {
+                    return Failed("The selected quantity of a supply is not available");
+                }
+            }
+            return result;
+        }
+        //shop supplies are shared by all users.
+        private bool CanUseSupply(SupplyRecord supply)
+        {
+            return supply.VehicleId == default || _userLogic.UserCanEditVehicle(GetUserID(), supply.VehicleId, HouseholdPermission.Edit);
+        }
         private List<SupplyUsageHistory> RequisitionSupplyRecordsByUsage(List<SupplyUsage> supplyUsage, DateTime dateRequisitioned, string usageDescription)
         {
             List<SupplyUsageHistory> results = new List<SupplyUsageHistory>();
@@ -154,6 +215,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Supply/_SupplyUsage", viewModel);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveSupplyRecordToVehicleId(SupplyRecordInput supplyRecord)
         {
             if (supplyRecord.VehicleId != default)
@@ -256,6 +318,7 @@ namespace CarCareTracker.Controllers
             return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteSupplyRecordById(int supplyRecordId)
         {
             var result = DeleteSupplyRecordWithChecks(supplyRecordId);

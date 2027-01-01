@@ -24,6 +24,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Upgrade/_UpgradeRecords", result);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveUpgradeRecordToVehicleId(UpgradeRecordInput upgradeRecord)
         {
             //security check.
@@ -31,6 +32,15 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
+            //parts are always taken from the stored record.
+            var storedRecord = upgradeRecord.Id == default ? null : _upgradeRecordDataAccess.GetUpgradeRecordById(upgradeRecord.Id);
+            var supplyChanges = GetSupplyChanges(upgradeRecord.Id, upgradeRecord.VehicleId, storedRecord?.Id ?? default, storedRecord?.VehicleId ?? default, storedRecord?.RequisitionHistory, upgradeRecord.DeletedRequisitionHistory, upgradeRecord.Supplies);
+            if (supplyChanges.Error != string.Empty)
+            {
+                return Json(OperationResponse.Failed(supplyChanges.Error));
+            }
+            upgradeRecord.RequisitionHistory = supplyChanges.Retained;
+            upgradeRecord.DeletedRequisitionHistory = supplyChanges.Returned;
             //move files from temp.
             upgradeRecord.Files = upgradeRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
             if (upgradeRecord.Supplies.Any())
@@ -124,6 +134,7 @@ namespace CarCareTracker.Controllers
             return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteUpgradeRecordById(int upgradeRecordId)
         {
             var result = DeleteUpgradeRecordWithChecks(upgradeRecordId);

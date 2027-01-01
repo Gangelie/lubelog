@@ -33,6 +33,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Gas/_Gas", viewModel);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveGasRecordToVehicleId(GasRecordInput gasRecord)
         {
             //security check.
@@ -40,6 +41,15 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
+            //parts are always taken from the stored record.
+            var storedRecord = gasRecord.Id == default ? null : _gasRecordDataAccess.GetGasRecordById(gasRecord.Id);
+            var supplyChanges = GetSupplyChanges(gasRecord.Id, gasRecord.VehicleId, storedRecord?.Id ?? default, storedRecord?.VehicleId ?? default, storedRecord?.RequisitionHistory, gasRecord.DeletedRequisitionHistory, gasRecord.Supplies);
+            if (supplyChanges.Error != string.Empty)
+            {
+                return Json(OperationResponse.Failed(supplyChanges.Error));
+            }
+            gasRecord.RequisitionHistory = supplyChanges.Retained;
+            gasRecord.DeletedRequisitionHistory = supplyChanges.Returned;
             if (!TireSeasonHelper.TryNormalize(gasRecord.TireSeason, out var tireSeason))
             {
                 return Json(OperationResponse.Failed("Invalid TireSeason"));
@@ -178,6 +188,7 @@ namespace CarCareTracker.Controllers
             return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteGasRecordById(int gasRecordId)
         {
             var result = DeleteGasRecordWithChecks(gasRecordId);
@@ -199,6 +210,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Gas/_GasRecordsModal", new GasRecordEditModel { RecordIds = recordIds, EditRecord = new GasRecord { ExtraFields = extraFields } });
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveMultipleGasRecords(GasRecordEditModel editModel)
         {
             var dateIsEdited = editModel.EditRecord.Date != default;

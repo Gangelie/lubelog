@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import unittest
 import urllib.error
 import urllib.parse
@@ -28,12 +29,16 @@ import urllib.request
 from decimal import Decimal
 from pathlib import Path
 
-SERVICE, REPAIR, GAS, UPGRADE, SUPPLY = 0, 1, 2, 4, 7
+SERVICE, REPAIR, GAS, UPGRADE, SUPPLY, PLAN = 0, 1, 2, 4, 7, 8
 KIND = {  # mode: (save action, form prefix, edit action, id parameter, list action, api name)
     SERVICE: ("SaveServiceRecordToVehicleId", "serviceRecord", "GetServiceRecordForEditById", "serviceRecordId", "GetServiceRecordsByVehicleId", "servicerecords"),
     REPAIR: ("SaveCollisionRecordToVehicleId", "collisionRecord", "GetCollisionRecordForEditById", "collisionRecordId", "GetCollisionRecordsByVehicleId", "repairrecords"),
     UPGRADE: ("SaveUpgradeRecordToVehicleId", "upgradeRecord", "GetUpgradeRecordForEditById", "upgradeRecordId", "GetUpgradeRecordsByVehicleId", "upgraderecords"),
+    GAS: ("SaveGasRecordToVehicleId", "gasRecord", "GetGasRecordForEditById", "gasRecordId", "GetGasRecordsByVehicleId", "gasrecords"),
+    PLAN: ("SavePlanRecordToVehicleId", "planRecord", "GetPlanRecordForEditById", "planRecordId", "GetPlanRecordsByVehicleId", "planrecords"),
 }
+# written by a version that stored neither ids nor part numbers of supplies
+LEGACY_DATABASE = Path(__file__).with_name("fixtures") / "legacy_parts.db"
 ACCEPTANCE_PARTS = [  # number, description, supplier, quantity, total cost
     ("600 0006 00", "LuK", "Autodoc", "1", "6774"),
     ("20020383B", "CORTECO", "Autodoc", "1", "838"),
@@ -67,6 +72,9 @@ class PartsTraceability(unittest.TestCase):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             cls.base = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        if not os.environ.get("PARTS_TEST_POSTGRES_CONNECTION") and LEGACY_DATABASE.exists():
+            (cls.app / "data").mkdir(exist_ok=True)
+            shutil.copy(LEGACY_DATABASE, cls.app / "data" / "cartracker.db")
         environment = {key: value for key, value in os.environ.items() if key != "POSTGRES_CONNECTION"}
         environment.update({
             "LUBELOGGER_LOCALE_OVERRIDE": "cs-CZ", "EnableAuth": "true", "EnableShopSupplies": "true",
@@ -90,6 +98,16 @@ class PartsTraceability(unittest.TestCase):
                 break
             except (urllib.error.URLError, TimeoutError):
                 time.sleep(0.25)
+        cls.prepare()
+
+    @classmethod
+    def prepare(cls):
+        if os.environ.get("PARTS_TEST_POSTGRES_CONNECTION"):
+            # the application's own migration from LiteDB, has to run before anything else is stored
+            (cls.app / "data" / "temp").mkdir(parents=True, exist_ok=True)
+            shutil.copy(LEGACY_DATABASE, cls.app / "data" / "temp" / "legacy.db")
+            result = cls.get(cls, "/Migration/Import?fileName=temp/legacy.db")
+            assert result["success"], result
         cls.get(cls, "/Admin/GenerateNewToken?emailAddress=alice@example.invalid&autoNotify=false")
         tokens = cls.get(cls, "/Admin/GetTokenPartialView")
         token = re.search(r"[0-9a-fA-F]{8}", text(tokens)).group(0)
@@ -146,12 +164,28 @@ class PartsTraceability(unittest.TestCase):
 
     def save(self, mode, vehicle, description, parts=(), user=ROOT, **fields):
         """parts: (supply id, quantity) pairs. Returns the record id."""
+        result = self.try_save(mode, vehicle, description, parts, user, **fields)
+        self.assertTrue(result["success"], result)
+        return fields.get("id") or max(int(x["id"]) for x in self.records(mode, vehicle))
+
+    def try_save(self, mode, vehicle, description, parts=(), user=ROOT, **fields):
         action, prefix = KIND[mode][:2]
         record = {"id": 0, "vehicleId": vehicle, "date": "30.12.2026", "mileage": 1000, "description": description, "cost": "100", "notes": "",
                   "supplies": [{"supplyId": i, "quantity": q} for i, q in parts], **fields}
-        result = self.post(f"/Vehicle/{action}", flatten(record, prefix), user)
-        self.assertTrue(result["success"], result)
-        return record["id"] or max(int(x["id"]) for x in self.records(mode, vehicle) if x["description"] == description)
+        if mode == GAS:
+            record.setdefault("gallons", 40)
+        if mode == PLAN:
+            record = {"dateCreated": record["date"], "importMode": "ServiceRecord", "priority": "Normal", "progress": "Backlog", **record}
+        return self.post(f"/Vehicle/{action}", flatten(record, prefix), user)
+
+    def stock(self, vehicle, supply_id):
+        supply = self.supplies(vehicle)[supply_id]
+        return tuple(float(supply[x].replace(",", ".")) for x in ("partQuantity", "cost"))
+
+    def returned(self, mode, record_id, **changes):
+        """First part of a record as it is posted when it is returned."""
+        part = self.client_history(mode, record_id)[0]
+        return {**{x: part[x] for x in ("id", "quantity", "cost")}, **changes}
 
     def dialog(self, mode, record_id):
         return self.get(f"/Vehicle/{KIND[mode][2]}?{KIND[mode][3]}={record_id}")
@@ -323,16 +357,114 @@ class PartsTraceability(unittest.TestCase):
         self.assertEqual([("ServiceRecord", "5000", "4")], [(x["RecordType"], x["UsageOdometer"], x["OriginalQuantity"]) for x in rows])
         self.assertEqual("1", self.export_records(SUPPLY, vehicle)[1][0]["UsedQuantity"])
 
+        record = int(rows[0]["RecordId"])
+        plan = int(self.records(PLAN, vehicle)[0]["id"])
+
+        # the parts belong to the new record: saving, completing or deleting the plan again must not duplicate or return them
+        part = self.returned(PLAN, plan)
+        self.assertFalse(self.try_save(PLAN, vehicle, "Geplant", id=plan, deletedRequisitionHistory=[part])["success"])
+        self.assertFalse(self.try_save(PLAN, vehicle, "Geplant", [(filters, "1")], id=plan)["success"])
+        self.save(PLAN, vehicle, "Geplant", id=plan, progress="Backlog")
+        self.assertEqual("Done", self.records(PLAN, vehicle)[0]["progress"])
+        for progress in ("Done", "Backlog"):
+            self.assertFalse(self.post("/Vehicle/UpdatePlanRecordProgress", {"planRecordId": plan, "planProgress": progress})["success"])
+        self.assertNotIn("returnAssignedPart(", self.dialog(PLAN, plan))
+        with self.assertRaises(urllib.error.HTTPError):
+            self.api("/api/vehicle/planrecords/update", {"id": str(plan), "description": "x", "cost": "1", "type": "ServiceRecord", "priority": "Normal", "progress": "Backlog"}, "PUT")
+        self.assertTrue(self.call(f"/api/vehicle/planrecords/delete?id={plan}", method="DELETE")["success"])
+        self.assertEqual((3, 30), self.stock(vehicle, filters))
+        self.save(SERVICE, vehicle, "Geplant", id=record, deletedRequisitionHistory=[part])
+        self.assertEqual((4, 40), self.stock(vehicle, filters))
+
+        # templates can't be used to create parts that were never taken from the inventory
+        forged = [{"id": filters, "date": "01.01.2026", "description": "x", "quantity": "9", "cost": "90"}]
+        template = {"vehicleId": vehicle, "description": "Vorlage", "cost": "1", "importMode": "ServiceRecord", "requisitionHistory": forged}
+        self.assertTrue(self.post("/Vehicle/SavePlanRecordTemplateToVehicleId", flatten(template, "planRecord"))["success"])
+        template = re.search(r"usePlannerRecordTemplate\((\d+)", self.get(f"/Vehicle/GetPlanRecordTemplatesForVehicleId?vehicleId={vehicle}")).group(1)
+        self.assertTrue(self.post(f"/Vehicle/ConvertPlanRecordTemplateToPlanRecord?planRecordTemplateId={template}", {})["success"])
+        self.assertEqual([], self.client_history(PLAN, int(self.records(PLAN, vehicle)[0]["id"])))
+
+    def test_returns_are_validated(self):
+        vehicle = self.vehicle("RET-1")
+        for mode in KIND:
+            with self.subTest(mode=mode):
+                supply = self.supply(vehicle, f"R-{mode}", "Teil", "", "10", "100")
+                other = self.supply(vehicle, f"O-{mode}", "Anderes", "", "10", "100")
+                record = self.save(mode, vehicle, "Rückgabe", [(supply, "2"), (supply, "1")])
+                second = self.save(mode, vehicle, "Zweiter", [(other, "4")])
+                part = self.returned(mode, record)
+                before = (self.stock(vehicle, supply), self.stock(vehicle, other), self.client_history(mode, record))
+                self.assertEqual(((7, 70), (6, 60)), before[:2])
+                rejected = {
+                    "part of another record": [self.returned(mode, second)],
+                    "wrong supply": [{**part, "id": other}],
+                    "higher quantity": [{**part, "quantity": "3"}],
+                    "negative quantity": [{**part, "quantity": "-2"}],
+                    "wrong cost": [{**part, "cost": "2000"}],
+                    "same part twice": [part, part],
+                    "valid and invalid": [part, {**part, "id": other}],
+                }
+                for name, parts in rejected.items():
+                    self.assertFalse(self.try_save(mode, vehicle, "Manipuliert", id=record, deletedRequisitionHistory=parts)["success"], name)
+                self.assertFalse(self.try_save(mode, vehicle, "Neu", deletedRequisitionHistory=[part])["success"], "return in a new record")
+                self.assertFalse(self.try_save(mode, vehicle, "x", id=999999, deletedRequisitionHistory=[part])["success"], "unknown record")
+                for name, parts in {"negative": [(supply, "-5")], "zero": [(supply, "0")], "too many": [(supply, "8")], "sum too high": [(supply, "4"), (supply, "4")], "unknown": [(999999, "1")]}.items():
+                    self.assertFalse(self.try_save(mode, vehicle, "Manipuliert", parts, id=record)["success"], name)
+                # assigned parts can neither be replaced nor dropped without returning them
+                self.save(mode, vehicle, "Rückgabe", id=record, requisitionHistory=[{"id": other, "date": "01.01.2026", "description": "x", "quantity": "9", "cost": "9"}])
+                self.assertEqual(before, (self.stock(vehicle, supply), self.stock(vehicle, other), self.client_history(mode, record)))
+
+                # simultaneous and repeated requests return the part once
+                results = []
+                threads = [threading.Thread(target=lambda: results.append(self.try_save(mode, vehicle, "Rückgabe", id=record, deletedRequisitionHistory=[part])["success"])) for _ in range(6)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                self.assertEqual([False] * 5 + [True], sorted(results))
+                self.assertEqual((9, 90), self.stock(vehicle, supply))
+                self.assertEqual(["1"], [x["quantity"] for x in self.client_history(mode, record)])
+                # returning and adding at once
+                self.save(mode, vehicle, "Rückgabe", [(supply, "3")], id=record, deletedRequisitionHistory=[self.returned(mode, record)])
+                self.assertEqual((7, 70), self.stock(vehicle, supply))
+
+    def test_returns_respect_permissions(self):
+        secret, own = self.vehicle("RETSEC-1"), self.vehicle("RETOWN-1", user=ALICE)
+        shop = self.supply(0, "SHOP-R", "Fett", "", "5", "50")
+        private = self.supply(secret, "SEC-R", "Privat", "", "5", "50")
+        secret_repair = self.save(REPAIR, secret, "Fremd", [(shop, "1")])
+        shared = self.save(SERVICE, own, "Eigen", [(shop, "1")], user=ALICE)
+        mixed = self.save(SERVICE, own, "Vom Administrator", [(private, "2")])
+        # neither another user's record nor another vehicle's inventory can be changed
+        part = self.returned(REPAIR, secret_repair)
+        for vehicle in (secret, own):
+            self.assertFalse(self.try_save(REPAIR, vehicle, "Fremd", user=ALICE, id=secret_repair, deletedRequisitionHistory=[part])["success"])
+        self.assertEqual("Fremd", self.records(REPAIR, secret)[0]["description"])
+        private_part = self.returned(SERVICE, mixed)
+        self.assertFalse(self.try_save(SERVICE, own, "x", user=ALICE, id=mixed, deletedRequisitionHistory=[private_part])["success"])
+        self.assertFalse(self.try_save(SERVICE, own, "x", [(private, "1")], user=ALICE)["success"])
+        self.assertEqual((3, 30), self.stock(secret, private))
+        # the record itself remains editable and shop supplies are shared
+        self.save(SERVICE, own, "Geändert", user=ALICE, id=mixed)
+        self.assertEqual([private_part["id"]], [x["id"] for x in self.client_history(SERVICE, mixed)])
+        self.save(SERVICE, own, "Eigen", user=ALICE, id=shared, deletedRequisitionHistory=[self.returned(SERVICE, shared)])
+        self.assertEqual((4, 40), self.stock(0, shop))
+        self.save(SERVICE, own, "Vom Administrator", id=mixed, deletedRequisitionHistory=[private_part])
+        self.assertEqual((5, 50), self.stock(secret, private))
+
     def test_legacy_deleted_and_empty(self):
         vehicle = self.vehicle("LEG-1")
         plain = self.save(REPAIR, vehicle, "Ohne Teile")
-        legacy = self.save(REPAIR, vehicle, "Altbestand", mileage=0, requisitionHistory=[{"id": 0, "date": "01.01.2024", "description": "Alte Pumpe", "quantity": "1", "cost": "50"}])
-        rows = {x["Description"]: x for x in self.export_records(REPAIR, vehicle)[1]}
+        old = next(int(x["id"]) for x in self.get("/api/vehicles") if x["licensePlate"] == "LEGACY-1")
+        legacy = int(self.records(REPAIR, old)[0]["id"])
+        rows = {x["Description"]: x for x in self.export_records(REPAIR, vehicle)[1] + self.export_records(REPAIR, old)[1]}
         self.assertEqual(("", "", ""), tuple(rows["Ohne Teile"][x] for x in ("Parts", "PartNumbers", "PartsCost")))
         self.assertEqual(("1x Alte Pumpe (50 Kč)", ""), (rows["Altbestand"]["Parts"].replace("\xa0", " "), rows["Altbestand"]["PartNumbers"]))
         self.assertIn('class="collapse " id="partsSectionBody-RepairRecord"', self.dialog(REPAIR, plain))
         self.assertNotIn("returnAssignedPart(", self.dialog(REPAIR, legacy))
-        row = self.export_usage(vehicle)[0]
+        # saving and deleting such a record is still possible
+        self.save(REPAIR, old, "Altbestand", id=legacy, mileage=0)
+        row = self.export_usage(old)[0]
         self.assertEqual([""] * 7 + ["Unknown"], [row[x] for x in ("SupplyId", "PartSupplier", "PurchaseDate", "OriginalQuantity", "OriginalCost", "UsageOdometer", "DistanceSinceInstallation", "OriginalValuesBasis")])
 
         # the supplier snapshot survives deletion of the supply, everything else is unknown
@@ -403,10 +535,10 @@ class PartsTraceability(unittest.TestCase):
         result = self.post("/Vehicle/SaveSupplyRecordToVehicleId", flatten({"id": private, "vehicleId": own, "date": "01.12.2026", "description": "x", "quantity": "1", "cost": "1"}, "supplyRecord"), ALICE)
         self.assertFalse(result["success"])
         self.assertEqual("Privat", self.supplies(secret)[private]["description"])
-        # a forged supply id does not reveal the supplier of a supply in another vehicle
+        # a usage history sent by the client is ignored
         hidden = self.supply(secret, "HID", "Versteckt", "GEHEIM GmbH", "1", "1")
         forged = self.save(REPAIR, own, "Forged", user=ALICE, requisitionHistory=[{"id": hidden, "date": "01.01.2026", "description": "x", "quantity": "1", "cost": "1"}])
-        self.assertNotIn("GEHEIM", self.get(f"/Vehicle/GetCollisionRecordForEditById?collisionRecordId={forged}", ALICE))
+        self.assertEqual([], self.client_history(REPAIR, forged))
         self.assertNotIn("GEHEIM", json.dumps(self.export_usage(own, ALICE), ensure_ascii=False))
 
     def test_import_is_safe(self):
@@ -471,7 +603,10 @@ class PartsTraceability(unittest.TestCase):
         vehicle, supplies, repair = self.acceptance("WEB-1")
         extra = self.supply(vehicle, "EX-1", "Zusatz <b>Teil</b>", "Extra", "3", "100")
         plain = self.save(SERVICE, vehicle, "Inspektion", cost="0", mileage=288500)
-        command = ["node", str(Path(__file__).with_name("parts_traceability_browser.mjs")), self.base, ROOT, *map(str, (vehicle, repair, supplies[0], extra, plain))]
+        self.run_browser("parts_traceability_browser.mjs", vehicle, repair, supplies[0], extra, plain)
+
+    def run_browser(self, script, *parameters):
+        command = ["node", str(Path(__file__).with_name(script)), self.base, ROOT, *map(str, parameters)]
         result = subprocess.run(command, text=True, capture_output=True, timeout=90, env={**os.environ, "TMPDIR": self.temp.name})
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
