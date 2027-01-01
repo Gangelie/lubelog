@@ -1650,13 +1650,13 @@ function replenishSupplies() {
                 var unitCost = currentCost / currentQuantity;
                 var newCost = newQuantity * unitCost;
                 //set text fields.
-                $('#supplyRecordCost').val(globalFloatToString(newCost.toFixed(3).toString()));
-                $('#supplyRecordQuantity').val(globalFloatToString(newQuantity.toFixed(3).toString()));
+                $('#supplyRecordCost').val(globalFloatToString(parseFloat(newCost.toFixed(10)).toString()));
+                $('#supplyRecordQuantity').val(globalFloatToString(parseFloat(newQuantity.toFixed(10)).toString()));
             } else {
                 var newCost = currentCost + parsedReplenishedCost;
                 //set text fields.
-                $('#supplyRecordCost').val(globalFloatToString(newCost.toFixed(3).toString()));
-                $('#supplyRecordQuantity').val(globalFloatToString(newQuantity.toFixed(3).toString()));
+                $('#supplyRecordCost').val(globalFloatToString(parseFloat(newCost.toFixed(10)).toString()));
+                $('#supplyRecordQuantity').val(globalFloatToString(parseFloat(newQuantity.toFixed(10)).toString()));
             }
         }
     });

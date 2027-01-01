@@ -14,6 +14,7 @@
     }
     var userColumnPreferences = userConfig.UserColumnPreferences.Where(x => x.Tab == ImportMode.SupplyRecord);
     var noteColumnStyle = userConfig.EnableNotesColumnWrap ? "text-wrap break-all" : "text-truncate";
+    var supplyHistories = ViewData["SupplyHistories"] as Dictionary<int, SupplyHistory> ?? new Dictionary<int, SupplyHistory>();
     var noteColumnLength = userConfig.EnableNotesColumnWrap ? 100 : 25;
 }
 @model List<SupplyRecord>
@@ -116,6 +117,42 @@
                         </li>
                         <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
                             <div class="list-group-item">
+                                <input class="form-check-input col-visible-toggle" data-column-toggle='originalquantity' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_originalquantity">
+                                <label class="form-check-label stretched-link" for="chkCol_originalquantity">@translator.Translate(userLanguage, "Original Quantity")</label>
+                            </div>
+                        </li>
+                        <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
+                            <div class="list-group-item">
+                                <input class="form-check-input col-visible-toggle" data-column-toggle='originalcost' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_originalcost">
+                                <label class="form-check-label stretched-link" for="chkCol_originalcost">@translator.Translate(userLanguage, "Original Cost")</label>
+                            </div>
+                        </li>
+                        <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
+                            <div class="list-group-item">
+                                <input class="form-check-input col-visible-toggle" data-column-toggle='usedquantity' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_usedquantity">
+                                <label class="form-check-label stretched-link" for="chkCol_usedquantity">@translator.Translate(userLanguage, "Total Used Quantity")</label>
+                            </div>
+                        </li>
+                        <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
+                            <div class="list-group-item">
+                                <input class="form-check-input col-visible-toggle" data-column-toggle='lastuseddate' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_lastuseddate">
+                                <label class="form-check-label stretched-link" for="chkCol_lastuseddate">@translator.Translate(userLanguage, "Last Used Date")</label>
+                            </div>
+                        </li>
+                        <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
+                            <div class="list-group-item">
+                                <input class="form-check-input col-visible-toggle" data-column-toggle='lastusedodometer' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_lastusedodometer">
+                                <label class="form-check-label stretched-link" for="chkCol_lastusedodometer">@translator.Translate(userLanguage, "Last Used Odometer")</label>
+                            </div>
+                        </li>
+                        <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
+                            <div class="list-group-item">
+                                <input class="form-check-input col-visible-toggle" data-column-toggle='usedin' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_usedin">
+                                <label class="form-check-label stretched-link" for="chkCol_usedin">@translator.Translate(userLanguage, "Used In")</label>
+                            </div>
+                        </li>
+                        <li class="dropdown-item" draggable="true" ondragstart="handleTableColumnDragStart(event)" ondragover="handleTableColumnDragOver(event)" ondragend="handleTableColumnDragEnd('SupplyRecord')">
+                            <div class="list-group-item">
                                 <input class="form-check-input col-visible-toggle" data-column-toggle='attachments' onChange="showTableColumns(this, 'SupplyRecord')" type="checkbox" id="chkCol_Attachment">
                                 <label class="form-check-label stretched-link" for="chkCol_Attachment">@translator.Translate(userLanguage, "Attachments")</label>
                             </div>
@@ -157,6 +194,12 @@
                     <th scope="col" class="col-2 flex-grow-1 col-xl-3 text-truncate" data-column="description">@translator.Translate(userLanguage, "Description")</th>
                     <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" data-column="quantity" onclick="toggleSort('supply-tab-pane', this)" style="cursor:pointer;">@translator.Translate(userLanguage, "Quantity")</th>
                     <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" data-column="cost" onclick="toggleSort('supply-tab-pane', this)" style="cursor:pointer;">@translator.Translate(userLanguage, "Cost")</th>
+                    <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="originalquantity">@translator.Translate(userLanguage, "Original Quantity")</th>
+                    <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="originalcost">@translator.Translate(userLanguage, "Original Cost")</th>
+                    <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="usedquantity">@translator.Translate(userLanguage, "Total Used Quantity")</th>
+                    <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="lastuseddate">@translator.Translate(userLanguage, "Last Used Date")</th>
+                    <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="lastusedodometer">@translator.Translate(userLanguage, "Last Used Odometer")</th>
+                    <th scope="col" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="usedin">@translator.Translate(userLanguage, "Used In")</th>
                     <th scope="col" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="attachments">@translator.Translate(userLanguage, "Attachments")</th>
                     <th scope="col" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" data-column="notes">@translator.Translate(userLanguage, "Notes")</th>
                     @foreach (string extraFieldColumn in extraFields)
@@ -168,13 +211,25 @@
             <tbody>
                 @foreach (SupplyRecord supplyRecord in Model)
                 {
+                    var history = supplyHistories.GetValueOrDefault(supplyRecord.Id) ?? new SupplyHistory();
                     <tr class="d-flex user-select-none" style="cursor:pointer;" onmouseup="stopEvent()" ontouchstart="detectRowLongTouch(this)" ontouchend="detectRowTouchEndPremature(this)" data-rowId="@supplyRecord.Id" oncontextmenu="showTableContextMenu(this)" onmousemove="rangeMouseMove(this)" onclick="handleTableRowClick(this, showEditSupplyRecordModal,@supplyRecord.Id)" data-tags='@string.Join(" ", supplyRecord.Tags)'>
                             <td data-label="@translator.Translate(userLanguage, "Date")" class="col-2 flex-grow-1 col-xl-1 text-truncate" data-column="date">@supplyRecord.Date.ToShortDateString()</td>
-                            <td data-label="@translator.Translate(userLanguage, "Part #")" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" data-column="partnumber">@supplyRecord.PartNumber</td>
+                            <td data-label="@translator.Translate(userLanguage, "Part #")" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" data-column="partnumber" data-part-keys="@PartsHelper.GetPartKey(supplyRecord.PartNumber, supplyRecord.Description)">@supplyRecord.PartNumber</td>
                             <td data-label="@translator.Translate(userLanguage, "Supplier")" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" data-column="supplier">@supplyRecord.PartSupplier</td>
                             <td data-label="@translator.Translate(userLanguage, "Description")" class="col-2 flex-grow-1 col-xl-3 text-truncate" data-column="description">@supplyRecord.Description</td>
                             <td data-label="@translator.Translate(userLanguage, "Quantity")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" data-column="quantity">@supplyRecord.Quantity</td>
                             <td data-label="@translator.Translate(userLanguage, "Cost")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" data-column="cost" data-record-type="cost">@(StaticHelper.HideZeroCost(supplyRecord.Cost, hideZero))</td>
+                            <td data-label="@translator.Translate(userLanguage, "Original Quantity")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="originalquantity" title="@(history.PurchaseBasis == PurchaseValueBasis.Calculated ? translator.Translate(userLanguage, "calculated") : "")">@PartsHelper.FormatDecimal(history.OriginalQuantity)@(history.PurchaseBasis == PurchaseValueBasis.Calculated ? "*" : "")</td>
+                            <td data-label="@translator.Translate(userLanguage, "Original Cost")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="originalcost" title="@(history.PurchaseBasis == PurchaseValueBasis.Calculated ? translator.Translate(userLanguage, "calculated") : "")">@(history.OriginalCost?.ToString("C2"))@(history.PurchaseBasis == PurchaseValueBasis.Calculated ? "*" : "")</td>
+                            <td data-label="@translator.Translate(userLanguage, "Total Used Quantity")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="usedquantity">@PartsHelper.FormatDecimal(history.UsedQuantity)</td>
+                            <td data-label="@translator.Translate(userLanguage, "Last Used Date")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="lastuseddate">@(history.LastUsage?.UsageDate.ToShortDateString())</td>
+                            <td data-label="@translator.Translate(userLanguage, "Last Used Odometer")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="lastusedodometer">@history.LastUsage?.Odometer</td>
+                            <td data-label="@translator.Translate(userLanguage, "Used In")" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="usedin">
+                                @foreach (PartUsage usage in history.Usages)
+                                {
+                                    <div class="text-truncate"><a href="@PartsHelper.GetRecordUrl(usage)" onclick="noPropagation()">@usage.UsageDate.ToShortDateString() - @usage.RecordDescription</a></div>
+                                }
+                            </td>
                             <td data-label="@translator.Translate(userLanguage, "Attachments")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="attachments">@await Html.PartialAsync("_AttachmentColumn", supplyRecord.Files)</td>
                             <td data-label="@translator.Translate(userLanguage, "Notes")" class="col-2 flex-grow-1 flex-shrink-1 @noteColumnStyle" data-column="notes">@StaticHelper.TruncateStrings(supplyRecord.Notes, noteColumnLength)</td>
                         @foreach (string extraFieldColumn in extraFields)

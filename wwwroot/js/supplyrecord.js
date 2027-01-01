@@ -138,8 +138,7 @@ function getAndValidateSupplyRecordValues() {
         quantity: supplyQuantity,
         files: uploadedFiles,
         tags: supplyTags,
-        extraFields: extraFields.extraFields,
-        requisitionHistory: supplyUsageHistory
+        extraFields: extraFields.extraFields
     }
 }
 function checkSupplyFilterToggle(elem) {
