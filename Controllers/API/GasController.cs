@@ -192,7 +192,11 @@ namespace CarCareTracker.Controllers
                     Files = input.Files,
                     Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList()
                 };
-                _gasRecordDataAccess.SaveGasRecordToVehicle(gasRecord);
+                if (!_gasRecordDataAccess.SaveGasRecordToVehicle(gasRecord))
+                {
+                    Response.StatusCode = 500;
+                    return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                }
                 if (_config.GetUserConfig(User).EnableAutoOdometerInsert)
                 {
                     var odometerRecord = new OdometerRecord()
@@ -308,7 +312,11 @@ namespace CarCareTracker.Controllers
                     existingRecord.ExtraFields = input.ExtraFields;
                     existingRecord.Files = input.Files;
                     existingRecord.Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList();
-                    _gasRecordDataAccess.SaveGasRecordToVehicle(existingRecord);
+                    if (!_gasRecordDataAccess.SaveGasRecordToVehicle(existingRecord))
+                    {
+                        Response.StatusCode = 500;
+                        return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                    }
                     _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGasRecord(existingRecord, "gasrecord.update.api", User.Identity?.Name ?? string.Empty));
                 }
                 else

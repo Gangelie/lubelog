@@ -1,6 +1,6 @@
 ﻿namespace CarCareTracker.Models
 {
-    public class GasRecord
+    public class GasRecord : IInventoryRecord
     {
         public int Id { get; set; }
         public int VehicleId { get; set; }

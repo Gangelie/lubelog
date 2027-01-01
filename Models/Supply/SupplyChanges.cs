@@ -1,15 +1,19 @@
 namespace CarCareTracker.Models
 {
     /// <summary>
-    /// Validated changes to the parts of a record. Everything except for the requested supplies originates from the stored record.
+    /// Changes to the parts of a record as requested by the client.
     /// </summary>
     public class SupplyChanges
     {
-        /// <summary>Reason why the record must not be saved, blank if the changes are valid.</summary>
-        public string Error { get; set; } = string.Empty;
-        /// <summary>Parts that remain assigned to the record.</summary>
-        public List<SupplyUsageHistory> Retained { get; set; } = new List<SupplyUsageHistory>();
-        /// <summary>Parts that are returned to the inventory.</summary>
+        /// <summary>Parts to return to the inventory.</summary>
         public List<SupplyUsageHistory> Returned { get; set; } = new List<SupplyUsageHistory>();
+        /// <summary>Supplies to take from the inventory.</summary>
+        public List<SupplyUsage> Requested { get; set; } = new List<SupplyUsage>();
+        /// <summary>Date of use.</summary>
+        public DateTime Date { get; set; }
+        /// <summary>Description of the record in the log of the supplies.</summary>
+        public string Description { get; set; } = string.Empty;
+        /// <summary>Adds the attachments of requested supplies to the record.</summary>
+        public bool CopyAttachments { get; set; }
     }
 }

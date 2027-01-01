@@ -8,7 +8,7 @@ namespace CarCareTracker.Helper
     public static class PartsHelper
     {
         /// <summary>
-        /// Prefix written by VehicleLogic.RestoreSupplyRecordsByUsage when supplies are returned to inventory.
+        /// Prefix written by InventoryLogic when supplies are returned to inventory.
         /// </summary>
         public const string RestoredPrefix = "Restored from ";
         public const string ListSeparator = " | ";

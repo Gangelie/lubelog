@@ -41,31 +41,9 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
-            //parts are always taken from the stored record.
-            var storedRecord = gasRecord.Id == default ? null : _gasRecordDataAccess.GetGasRecordById(gasRecord.Id);
-            var supplyChanges = GetSupplyChanges(gasRecord.Id, gasRecord.VehicleId, storedRecord?.Id ?? default, storedRecord?.VehicleId ?? default, storedRecord?.RequisitionHistory, gasRecord.DeletedRequisitionHistory, gasRecord.Supplies);
-            if (supplyChanges.Error != string.Empty)
-            {
-                return Json(OperationResponse.Failed(supplyChanges.Error));
-            }
-            gasRecord.RequisitionHistory = supplyChanges.Retained;
-            gasRecord.DeletedRequisitionHistory = supplyChanges.Returned;
             if (!TireSeasonHelper.TryNormalize(gasRecord.TireSeason, out var tireSeason))
             {
                 return Json(OperationResponse.Failed("Invalid TireSeason"));
-            }
-            gasRecord.Files = gasRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
-            if (gasRecord.Supplies.Any())
-            {
-                gasRecord.RequisitionHistory.AddRange(RequisitionSupplyRecordsByUsage(gasRecord.Supplies, DateTime.Parse(gasRecord.Date), $"Fuel Record {gasRecord.Date}"));
-                if (gasRecord.CopySuppliesAttachment)
-                {
-                    gasRecord.Files.AddRange(GetSuppliesAttachments(gasRecord.Supplies));
-                }
-            }
-            if (gasRecord.DeletedRequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(gasRecord.DeletedRequisitionHistory, $"Fuel Record {gasRecord.Date}");
             }
             var convertedRecord = gasRecord.ToGasRecord();
             convertedRecord.FuelGrade = FuelGradeHelper.Normalize(convertedRecord.FuelGrade);
@@ -85,12 +63,24 @@ namespace CarCareTracker.Controllers
                     }
                 }
             }
-            var result = _gasRecordDataAccess.SaveGasRecordToVehicle(convertedRecord);
-            if (result)
+            var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
-                _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGasRecord(convertedRecord, gasRecord.Id == default ? "gasrecord.add" : "gasrecord.update", User.Identity?.Name ?? string.Empty));
+                Returned = gasRecord.DeletedRequisitionHistory,
+                Requested = gasRecord.Supplies,
+                Date = convertedRecord.Date,
+                Description = $"Fuel Record {gasRecord.Date}",
+                CopyAttachments = gasRecord.CopySuppliesAttachment
+            }, () =>
+            {
+                //move files from temp.
+                convertedRecord.Files = convertedRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
+            }));
+            if (!response.Success)
+            {
+                return Json(response);
             }
-            if (convertedRecord.Id != default && gasRecord.Id == default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
+            _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGasRecord(convertedRecord, gasRecord.Id == default ? "gasrecord.add" : "gasrecord.update", User.Identity?.Name ?? string.Empty));
+            if (gasRecord.Id == default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
             {
                 _odometerLogic.AutoInsertOdometerRecord(new OdometerRecord
                 {
@@ -101,7 +91,7 @@ namespace CarCareTracker.Controllers
                     Files = StaticHelper.CreateAttachmentFromRecord(ImportMode.GasRecord, convertedRecord.Id, $"Gas Record - {gasRecord.Mileage.ToString()}")
                 });
             }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(response);
         }
         [TypeFilter(typeof(CollaboratorFilter))]
         [HttpGet]
@@ -175,17 +165,13 @@ namespace CarCareTracker.Controllers
             {
                 return OperationResponse.Failed("Access Denied");
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, $"Fuel Record {existingRecord.Date.ToShortDateString()}");
-            }
-            var result = _gasRecordDataAccess.DeleteGasRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<GasRecord>(GetUserID(), existingRecord.Id, $"Fuel Record {existingRecord.Date.ToShortDateString()}"));
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGasRecord(existingRecord, "gasrecord.delete", User.Identity?.Name ?? string.Empty));
             }
-            return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
+            return response;
         }
         [HttpPost]
         [InventoryLockFilter]

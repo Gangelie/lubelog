@@ -32,28 +32,22 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
-            //parts are always taken from the stored record.
-            var storedRecord = serviceRecord.Id == default ? null : _serviceRecordDataAccess.GetServiceRecordById(serviceRecord.Id);
-            var supplyChanges = GetSupplyChanges(serviceRecord.Id, serviceRecord.VehicleId, storedRecord?.Id ?? default, storedRecord?.VehicleId ?? default, storedRecord?.RequisitionHistory, serviceRecord.DeletedRequisitionHistory, serviceRecord.Supplies);
-            if (supplyChanges.Error != string.Empty)
+            var convertedRecord = serviceRecord.ToServiceRecord();
+            var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
-                return Json(OperationResponse.Failed(supplyChanges.Error));
-            }
-            serviceRecord.RequisitionHistory = supplyChanges.Retained;
-            serviceRecord.DeletedRequisitionHistory = supplyChanges.Returned;
-            //move files from temp.
-            serviceRecord.Files = serviceRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
-            if (serviceRecord.Supplies.Any())
+                Returned = serviceRecord.DeletedRequisitionHistory,
+                Requested = serviceRecord.Supplies,
+                Date = convertedRecord.Date,
+                Description = serviceRecord.Description,
+                CopyAttachments = serviceRecord.CopySuppliesAttachment
+            }, () =>
             {
-                serviceRecord.RequisitionHistory.AddRange(RequisitionSupplyRecordsByUsage(serviceRecord.Supplies, DateTime.Parse(serviceRecord.Date), serviceRecord.Description));
-                if (serviceRecord.CopySuppliesAttachment)
-                {
-                    serviceRecord.Files.AddRange(GetSuppliesAttachments(serviceRecord.Supplies));
-                }
-            }
-            if (serviceRecord.DeletedRequisitionHistory.Any())
+                //move files from temp.
+                convertedRecord.Files = convertedRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
+            }));
+            if (!response.Success)
             {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(serviceRecord.DeletedRequisitionHistory, serviceRecord.Description);
+                return Json(response);
             }
             //push back any reminders
             if (serviceRecord.ReminderRecordId.Any())
@@ -63,13 +57,8 @@ namespace CarCareTracker.Controllers
                     PushbackRecurringReminderRecordWithChecks(reminderRecordId, DateTime.Parse(serviceRecord.Date), serviceRecord.Mileage);
                 }
             }
-            var convertedRecord = serviceRecord.ToServiceRecord();
-            var result = _serviceRecordDataAccess.SaveServiceRecordToVehicle(convertedRecord);
-            if (result)
-            {
-                _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(convertedRecord, serviceRecord.Id == default ? "servicerecord.add" : "servicerecord.update", User.Identity?.Name ?? string.Empty));
-            }
-            if (convertedRecord.Id != default && serviceRecord.Id == default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
+            _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(convertedRecord, serviceRecord.Id == default ? "servicerecord.add" : "servicerecord.update", User.Identity?.Name ?? string.Empty));
+            if (serviceRecord.Id == default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
             {
                 _odometerLogic.AutoInsertOdometerRecord(new OdometerRecord
                 {
@@ -80,7 +69,7 @@ namespace CarCareTracker.Controllers
                     Files = StaticHelper.CreateAttachmentFromRecord(ImportMode.ServiceRecord, convertedRecord.Id, convertedRecord.Description)
                 });
             }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(response);
         }
         [HttpGet]
         public IActionResult GetAddServiceRecordPartialView()
@@ -121,17 +110,13 @@ namespace CarCareTracker.Controllers
             {
                 return OperationResponse.Failed("Access Denied");
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
-            }
-            var result = _serviceRecordDataAccess.DeleteServiceRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<ServiceRecord>(GetUserID(), existingRecord.Id, existingRecord.Description));
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(existingRecord, "servicerecord.delete", User.Identity?.Name ?? string.Empty));
             }
-            return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
+            return response;
         }
         [HttpPost]
         [InventoryLockFilter]

@@ -1,0 +1,252 @@
+using CarCareTracker.External.Interfaces;
+using CarCareTracker.Helper;
+using CarCareTracker.Models;
+
+namespace CarCareTracker.Logic
+{
+    /// <summary>
+    /// Every change of a record that also affects the inventory. Both are stored completely or not at all.
+    /// Errors are returned as untranslated messages, blank if successful. Callers must have checked access to the vehicle of the record.
+    /// </summary>
+    public interface IInventoryLogic
+    {
+        /// <param name="record">Its parts are replaced with the ones of the stored record before the changes are applied.</param>
+        /// <param name="prepare">Called once the changes are known to be valid, right before the record is stored.</param>
+        string SaveRecord<T>(int userId, T record, SupplyChanges changes, Action? prepare = null) where T : class, IInventoryRecord;
+        /// <summary>Returns all parts to the inventory and deletes the record.</summary>
+        string DeleteRecord<T>(int userId, int recordId, string description) where T : class, IInventoryRecord;
+        /// <summary>Marks the plan as completed and adds the record created from it.</summary>
+        bool CompletePlan(PlanRecord plan, GenericRecord? newRecord);
+        /// <summary>Replaces a record with one of another type.</summary>
+        bool MoveRecord(GenericRecord source, GenericRecord destination);
+    }
+    public class InventoryLogic : IInventoryLogic
+    {
+        private readonly IInventoryDataAccess _inventoryDataAccess;
+        private readonly IUserLogic _userLogic;
+        private readonly IConfigHelper _config;
+        private readonly ILogger<InventoryLogic> _logger;
+        public InventoryLogic(IInventoryDataAccess inventoryDataAccess, IUserLogic userLogic, IConfigHelper config, ILogger<InventoryLogic> logger)
+        {
+            _inventoryDataAccess = inventoryDataAccess;
+            _userLogic = userLogic;
+            _config = config;
+            _logger = logger;
+        }
+        private string Execute(Func<IInventoryTransaction, string> action)
+        {
+            string error = string.Empty;
+            bool saved = _inventoryDataAccess.Execute(transaction =>
+            {
+                error = action(transaction);
+                return error == string.Empty;
+            });
+            return saved || error != string.Empty ? error : StaticHelper.GenericErrorMessage;
+        }
+        public string SaveRecord<T>(int userId, T record, SupplyChanges changes, Action? prepare = null) where T : class, IInventoryRecord
+        {
+            return Execute(transaction =>
+            {
+                //parts are always taken from the stored record, the client only chooses which of them are returned.
+                record.RequisitionHistory = new List<SupplyUsageHistory>();
+                if (record.Id != default)
+                {
+                    var storedRecord = transaction.Get<T>(record.Id);
+                    if (storedRecord == null)
+                    {
+                        return "This record does not exist anymore";
+                    }
+                    if (storedRecord.VehicleId != record.VehicleId)
+                    {
+                        return "Access Denied";
+                    }
+                    record.RequisitionHistory.AddRange(storedRecord.RequisitionHistory);
+                    if (storedRecord is PlanRecord { Progress: PlanProgress.Done } && record is PlanRecord plan && storedRecord.RequisitionHistory.Any())
+                    {
+                        //parts belong to the record that was created when the plan was completed.
+                        if (changes.Returned.Any() || changes.Requested.Any())
+                        {
+                            return "This plan is completed, its parts can only be changed in the record created from it";
+                        }
+                        plan.Progress = PlanProgress.Done;
+                    }
+                }
+                var returnedParts = new List<SupplyUsageHistory>();
+                foreach (SupplyUsageHistory returnedPart in changes.Returned)
+                {
+                    //every stored part can only be matched once.
+                    var storedPart = record.RequisitionHistory.FirstOrDefault(x => x.Id != default && x.Id == returnedPart.Id && x.Quantity == returnedPart.Quantity && x.Cost == returnedPart.Cost);
+                    if (storedPart == null)
+                    {
+                        return "A returned part is not assigned to this record anymore. Please reload the record";
+                    }
+                    record.RequisitionHistory.Remove(storedPart);
+                    returnedParts.Add(storedPart);
+                }
+                var error = RequisitionSupplies(transaction, userId, record, changes);
+                if (error == string.Empty)
+                {
+                    error = RestoreSupplies(transaction, userId, returnedParts, changes.Description);
+                }
+                if (error == string.Empty)
+                {
+                    prepare?.Invoke();
+                    transaction.Save(record);
+                }
+                return error;
+            });
+        }
+        public string DeleteRecord<T>(int userId, int recordId, string description) where T : class, IInventoryRecord
+        {
+            return Execute(transaction =>
+            {
+                var storedRecord = transaction.Get<T>(recordId);
+                if (storedRecord == null)
+                {
+                    return "This record does not exist anymore";
+                }
+                //parts of a completed plan belong to the record created from it.
+                if (storedRecord is not PlanRecord { Progress: PlanProgress.Done })
+                {
+                    var error = RestoreSupplies(transaction, userId, storedRecord.RequisitionHistory, description);
+                    if (error != string.Empty)
+                    {
+                        return error;
+                    }
+                }
+                transaction.Delete<T>(recordId);
+                return string.Empty;
+            });
+        }
+        public bool CompletePlan(PlanRecord plan, GenericRecord? newRecord)
+        {
+            return _inventoryDataAccess.Execute(transaction =>
+            {
+                transaction.Save(plan);
+                if (newRecord != null)
+                {
+                    SaveGenericRecord(transaction, newRecord);
+                }
+                return true;
+            });
+        }
+        public bool MoveRecord(GenericRecord source, GenericRecord destination)
+        {
+            return _inventoryDataAccess.Execute(transaction =>
+            {
+                SaveGenericRecord(transaction, destination);
+                switch (source)
+                {
+                    case ServiceRecord:
+                        transaction.Delete<ServiceRecord>(source.Id);
+                        return true;
+                    case CollisionRecord:
+                        transaction.Delete<CollisionRecord>(source.Id);
+                        return true;
+                    case UpgradeRecord:
+                        transaction.Delete<UpgradeRecord>(source.Id);
+                        return true;
+                }
+                return false;
+            });
+        }
+        private static void SaveGenericRecord(IInventoryTransaction transaction, GenericRecord record)
+        {
+            switch (record)
+            {
+                case ServiceRecord serviceRecord:
+                    transaction.Save(serviceRecord);
+                    break;
+                case CollisionRecord repairRecord:
+                    transaction.Save(repairRecord);
+                    break;
+                case UpgradeRecord upgradeRecord:
+                    transaction.Save(upgradeRecord);
+                    break;
+                default:
+                    throw new ArgumentException($"{record.GetType().Name} is not supported");
+            }
+        }
+        //shop supplies are shared by all users.
+        private bool CanUseSupply(int userId, SupplyRecord supply)
+        {
+            return supply.VehicleId == default || _userLogic.UserCanEditVehicle(userId, supply.VehicleId, HouseholdPermission.Edit);
+        }
+        private string RequisitionSupplies(IInventoryTransaction transaction, int userId, IInventoryRecord record, SupplyChanges changes)
+        {
+            foreach (SupplyUsage requestedSupply in changes.Requested)
+            {
+                var supply = transaction.Get<SupplyRecord>(requestedSupply.SupplyId);
+                if (supply == null)
+                {
+                    return "A selected supply does not exist anymore";
+                }
+                if (!CanUseSupply(userId, supply) || (supply.VehicleId == default && !_config.GetServerEnableShopSupplies()))
+                {
+                    return "Access Denied";
+                }
+                if (requestedSupply.Quantity <= 0 || requestedSupply.Quantity > supply.Quantity)
+                {
+                    return "The selected quantity of a supply is not available";
+                }
+                var cost = requestedSupply.Quantity * (supply.Cost / supply.Quantity);
+                supply.Quantity -= requestedSupply.Quantity;
+                //ensure that it always has a max of 3 decimal places.
+                supply.Cost = decimal.Round(supply.Cost - cost, 3);
+                supply.RequisitionHistory.Add(new SupplyUsageHistory
+                {
+                    Id = supply.Id,
+                    Date = changes.Date,
+                    Description = changes.Description,
+                    Quantity = requestedSupply.Quantity,
+                    Cost = cost
+                });
+                transaction.Save(supply);
+                record.RequisitionHistory.Add(new SupplyUsageHistory
+                {
+                    Id = supply.Id,
+                    Date = changes.Date,
+                    Description = supply.Description,
+                    PartNumber = supply.PartNumber,
+                    PartSupplier = string.IsNullOrWhiteSpace(supply.PartSupplier) ? null : supply.PartSupplier, //keep supplier in case the supply is deleted later.
+                    Quantity = requestedSupply.Quantity,
+                    Cost = cost
+                });
+                if (changes.CopyAttachments)
+                {
+                    record.Files.AddRange(supply.Files);
+                }
+            }
+            return string.Empty;
+        }
+        private string RestoreSupplies(IInventoryTransaction transaction, int userId, List<SupplyUsageHistory> parts, string description)
+        {
+            //older entries are not linked to a supply.
+            foreach (SupplyUsageHistory part in parts.Where(x => x.Id != default))
+            {
+                var supply = transaction.Get<SupplyRecord>(part.Id);
+                if (supply == null)
+                {
+                    _logger.LogError($"Unable to find supply with id {part.Id}");
+                    continue;
+                }
+                if (!CanUseSupply(userId, supply))
+                {
+                    return "Access Denied";
+                }
+                supply.Quantity += part.Quantity;
+                supply.Cost += part.Cost;
+                supply.RequisitionHistory.Add(new SupplyUsageHistory
+                {
+                    Id = part.Id,
+                    Date = DateTime.Now.Date,
+                    Description = $"{PartsHelper.RestoredPrefix}{description}",
+                    Quantity = part.Quantity,
+                    Cost = part.Cost
+                });
+                transaction.Save(supply);
+            }
+            return string.Empty;
+        }
+    }
+}

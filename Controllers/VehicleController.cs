@@ -42,6 +42,7 @@ namespace CarCareTracker.Controllers
         private readonly IOdometerLogic _odometerLogic;
         private readonly IVehicleLogic _vehicleLogic;
         private readonly IPartsUsageLogic _partsUsageLogic;
+        private readonly IInventoryLogic _inventoryLogic;
         private readonly IEventLogic _eventLogic;
         private readonly IExtraFieldDataAccess _extraFieldDataAccess;
         private readonly IConfiguration _configuration;
@@ -70,6 +71,7 @@ namespace CarCareTracker.Controllers
             IOdometerLogic odometerLogic,
             IVehicleLogic vehicleLogic,
             IPartsUsageLogic partsUsageLogic,
+            IInventoryLogic inventoryLogic,
             IEventLogic eventLogic,
             IWebHostEnvironment webEnv,
             IConfigHelper config,
@@ -105,6 +107,7 @@ namespace CarCareTracker.Controllers
             _odometerLogic = odometerLogic;
             _vehicleLogic = vehicleLogic;
             _partsUsageLogic = partsUsageLogic;
+            _inventoryLogic = inventoryLogic;
             _eventLogic = eventLogic;
             _webEnv = webEnv;
             _config = config; 
@@ -713,125 +716,61 @@ namespace CarCareTracker.Controllers
             var result = _vehicleLogic.GetMaxMileage(vehicleId);
             return Json(result);
         }
+        private OperationResponse MoveRecordWithChecks(int recordId, ImportMode source, ImportMode destination)
+        {
+            GenericRecord? record = source switch
+            {
+                ImportMode.ServiceRecord => _serviceRecordDataAccess.GetServiceRecordById(recordId),
+                ImportMode.RepairRecord => _collisionRecordDataAccess.GetCollisionRecordById(recordId),
+                ImportMode.UpgradeRecord => _upgradeRecordDataAccess.GetUpgradeRecordById(recordId),
+                _ => null
+            };
+            if (record == null || record.Id == default)
+            {
+                return OperationResponse.Failed(StaticHelper.GenericErrorMessage);
+            }
+            //security check
+            if (!_userLogic.UserCanEditVehicle(GetUserID(), record.VehicleId, HouseholdPermission.Edit))
+            {
+                return OperationResponse.Failed("Access Denied");
+            }
+            GenericRecord? newRecord = destination switch
+            {
+                ImportMode.ServiceRecord => StaticHelper.GenericToServiceRecord(record),
+                ImportMode.RepairRecord => StaticHelper.GenericToRepairRecord(record),
+                ImportMode.UpgradeRecord => StaticHelper.GenericToUpgradeRecord(record),
+                _ => null
+            };
+            return OperationResponse.Conditional(newRecord != null && _inventoryLogic.MoveRecord(record, newRecord), string.Empty, StaticHelper.GenericErrorMessage);
+        }
         [InventoryLockFilter]
         public IActionResult MoveRecord(int recordId, ImportMode source, ImportMode destination)
         {
-            var genericRecord = new GenericRecord();
-            bool result = false;
-            //get
-            switch (source)
-            {
-                case ImportMode.ServiceRecord:
-                    genericRecord = _serviceRecordDataAccess.GetServiceRecordById(recordId);
-                    break;
-                case ImportMode.RepairRecord:
-                    genericRecord = _collisionRecordDataAccess.GetCollisionRecordById(recordId);
-                    break;
-                case ImportMode.UpgradeRecord:
-                    genericRecord = _upgradeRecordDataAccess.GetUpgradeRecordById(recordId);
-                    break;
-            }
-            //security check
-            if (!_userLogic.UserCanEditVehicle(GetUserID(), genericRecord.VehicleId, HouseholdPermission.Edit))
-            {
-                return Json(OperationResponse.Failed("Access Denied"));
-            }
-            //save
-            switch (destination)
-            {
-                case ImportMode.ServiceRecord:
-                    result = _serviceRecordDataAccess.SaveServiceRecordToVehicle(StaticHelper.GenericToServiceRecord(genericRecord));
-                    break;
-                case ImportMode.RepairRecord:
-                    result = _collisionRecordDataAccess.SaveCollisionRecordToVehicle(StaticHelper.GenericToRepairRecord(genericRecord));
-                    break;
-                case ImportMode.UpgradeRecord:
-                    result = _upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(StaticHelper.GenericToUpgradeRecord(genericRecord));
-                    break;
-            }
-            //delete
-            if (result)
-            {
-                switch (source)
-                {
-                    case ImportMode.ServiceRecord:
-                        _serviceRecordDataAccess.DeleteServiceRecordById(recordId);
-                        break;
-                    case ImportMode.RepairRecord:
-                        _collisionRecordDataAccess.DeleteCollisionRecordById(recordId);
-                        break;
-                    case ImportMode.UpgradeRecord:
-                        _upgradeRecordDataAccess.DeleteUpgradeRecordById(recordId);
-                        break;
-                }
-            }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(MoveRecordWithChecks(recordId, source, destination));
         }
         [InventoryLockFilter]
         public IActionResult MoveRecords(List<int> recordIds, ImportMode source, ImportMode destination)
         {
-            var genericRecord = new GenericRecord();
-            bool result = false;
+            var result = OperationResponse.Failed(StaticHelper.GenericErrorMessage);
             foreach (int recordId in recordIds)
             {
-                //get
-                switch (source)
+                result = MoveRecordWithChecks(recordId, source, destination);
+                if (!result.Success)
                 {
-                    case ImportMode.ServiceRecord:
-                        genericRecord = _serviceRecordDataAccess.GetServiceRecordById(recordId);
-                        break;
-                    case ImportMode.RepairRecord:
-                        genericRecord = _collisionRecordDataAccess.GetCollisionRecordById(recordId);
-                        break;
-                    case ImportMode.UpgradeRecord:
-                        genericRecord = _upgradeRecordDataAccess.GetUpgradeRecordById(recordId);
-                        break;
-                }
-                //security check
-                if (!_userLogic.UserCanEditVehicle(GetUserID(), genericRecord.VehicleId, HouseholdPermission.Edit))
-                {
-                    return Json(OperationResponse.Failed("Access Denied"));
-                }
-                //save
-                switch (destination)
-                {
-                    case ImportMode.ServiceRecord:
-                        result = _serviceRecordDataAccess.SaveServiceRecordToVehicle(StaticHelper.GenericToServiceRecord(genericRecord));
-                        break;
-                    case ImportMode.RepairRecord:
-                        result = _collisionRecordDataAccess.SaveCollisionRecordToVehicle(StaticHelper.GenericToRepairRecord(genericRecord));
-                        break;
-                    case ImportMode.UpgradeRecord:
-                        result = _upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(StaticHelper.GenericToUpgradeRecord(genericRecord));
-                        break;
-                }
-                //delete
-                if (result)
-                {
-                    switch (source)
-                    {
-                        case ImportMode.ServiceRecord:
-                            _serviceRecordDataAccess.DeleteServiceRecordById(recordId);
-                            break;
-                        case ImportMode.RepairRecord:
-                            _collisionRecordDataAccess.DeleteCollisionRecordById(recordId);
-                            break;
-                        case ImportMode.UpgradeRecord:
-                            _upgradeRecordDataAccess.DeleteUpgradeRecordById(recordId);
-                            break;
-                    }
+                    return Json(result);
                 }
             }
-            if (result)
+            if (result.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.Generic($"Moved multiple {source.ToString()} to {destination.ToString()} - Ids: {string.Join(",", recordIds)}", "bulk.move", User.Identity?.Name ?? string.Empty, string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(result);
         }
         [InventoryLockFilter]
         public IActionResult DeleteRecords(List<int> recordIds, ImportMode importMode)
         {
             OperationResponse result = OperationResponse.Failed(StaticHelper.GenericErrorMessage);
+            OperationResponse? failure = null;
             foreach (int recordId in recordIds)
             {
                 switch (importMode)
@@ -870,7 +809,12 @@ namespace CarCareTracker.Controllers
                         result = DeleteEquipmentRecordWithChecks(recordId);
                         break;
                 }
+                if (!result.Success)
+                {
+                    failure ??= result;
+                }
             }
+            result = failure ?? result;
             if (result.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.Generic($"Deleted multiple {importMode.ToString()} - Ids: {string.Join(", ", recordIds)}", "bulk.delete", User.Identity?.Name ?? string.Empty, string.Empty));
@@ -879,6 +823,7 @@ namespace CarCareTracker.Controllers
         }
         [HttpPost]
         [TypeFilter(typeof(CollaboratorFilter), Arguments = new object[] {false, true, HouseholdPermission.Edit})]
+        [InventoryLockFilter]
         public IActionResult AdjustRecordsOdometer(List<int> recordIds, int vehicleId, ImportMode importMode)
         {
             bool result = false;
