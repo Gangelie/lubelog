@@ -36,6 +36,7 @@ namespace CarCareTracker.Controllers
             var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
                 Returned = serviceRecord.DeletedRequisitionHistory,
+                Retained = serviceRecord.RequisitionHistory,
                 Requested = serviceRecord.Supplies,
                 Date = convertedRecord.Date,
                 Description = serviceRecord.Description,

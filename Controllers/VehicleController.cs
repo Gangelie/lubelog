@@ -299,7 +299,7 @@ namespace CarCareTracker.Controllers
             {
                 searchQuery = searchQuery.ToLower();
             }
-            var serializerOption = StaticHelper.GetNoEncodingOption();
+            var serializerOption = StaticHelper.GetSearchOption();
             foreach (ImportMode visibleTab in _config.GetUserConfig(User).VisibleTabs)
             {
                 switch (visibleTab)

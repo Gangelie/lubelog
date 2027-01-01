@@ -75,11 +75,15 @@ namespace CarCareTracker.Logic
                         plan.Progress = PlanProgress.Done;
                     }
                 }
+                if (HasOutdatedParts(record.RequisitionHistory, changes))
+                {
+                    return "A returned part is not assigned to this record anymore. Please reload the page";
+                }
                 var returnedParts = new List<SupplyUsageHistory>();
                 foreach (SupplyUsageHistory returnedPart in changes.Returned)
                 {
                     //every stored part can only be matched once.
-                    var storedPart = record.RequisitionHistory.FirstOrDefault(x => x.Id != default && x.Id == returnedPart.Id && x.Quantity == returnedPart.Quantity && x.Cost == returnedPart.Cost);
+                    var storedPart = record.RequisitionHistory.FirstOrDefault(x => x.Id != default && GetKey(x) == GetKey(returnedPart));
                     if (storedPart == null)
                     {
                         return "A returned part is not assigned to this record anymore. Please reload the page";
@@ -175,6 +179,16 @@ namespace CarCareTracker.Logic
                     throw new ArgumentException($"{record.GetType().Name} is not supported");
             }
         }
+        private static (string, int, decimal, decimal) GetKey(SupplyUsageHistory part) => (part.UsageId ?? string.Empty, part.Id, part.Quantity, part.Cost);
+        /// <summary>
+        /// Identical entries without an usage id can only be told apart by their number. If the client does not know the current number,
+        /// the request was sent before and would return another entry than intended.
+        /// </summary>
+        private static bool HasOutdatedParts(List<SupplyUsageHistory> storedParts, SupplyChanges changes)
+        {
+            return changes.Returned.Where(x => string.IsNullOrEmpty(x.UsageId)).Select(GetKey).Distinct()
+                .Any(key => storedParts.Count(x => GetKey(x) == key) != changes.Returned.Concat(changes.Retained).Count(x => GetKey(x) == key));
+        }
         //shop supplies are shared by all users.
         private bool CanUseSupply(int userId, SupplyRecord supply)
         {
@@ -197,6 +211,7 @@ namespace CarCareTracker.Logic
                 {
                     return "The selected quantity of a supply is not available";
                 }
+                var usageId = Guid.NewGuid().ToString("N");
                 var cost = requestedSupply.Quantity * (supply.Cost / supply.Quantity);
                 supply.Quantity -= requestedSupply.Quantity;
                 //ensure that it always has a max of 3 decimal places.
@@ -204,6 +219,7 @@ namespace CarCareTracker.Logic
                 supply.RequisitionHistory.Add(new SupplyUsageHistory
                 {
                     Id = supply.Id,
+                    UsageId = usageId,
                     Date = changes.Date,
                     Description = changes.Description,
                     Quantity = requestedSupply.Quantity,
@@ -213,6 +229,7 @@ namespace CarCareTracker.Logic
                 record.RequisitionHistory.Add(new SupplyUsageHistory
                 {
                     Id = supply.Id,
+                    UsageId = usageId,
                     Date = changes.Date,
                     Description = supply.Description,
                     PartNumber = supply.PartNumber,
@@ -253,6 +270,7 @@ namespace CarCareTracker.Logic
                 supply.RequisitionHistory.Add(new SupplyUsageHistory
                 {
                     Id = part.Id,
+                    UsageId = part.UsageId,
                     Date = DateTime.Now.Date,
                     Description = $"{PartsHelper.RestoredPrefix}{description}",
                     Quantity = part.Quantity,

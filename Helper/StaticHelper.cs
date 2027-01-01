@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.Unicode;
 
 namespace CarCareTracker.Helper
@@ -1012,10 +1013,20 @@ namespace CarCareTracker.Helper
             var shopSupplyEndpoints = new List<string> { "ImportToVehicleIdFromCsv", "GetSupplyRecordsByVehicleId", "ExportFromVehicleToCsv", "ExportPartsUsageToCsv", "DuplicateRecordsToOtherVehicles", "PrintRecordStickers", "SupplyRecords", "AddSupplyRecord", "AddSupplyRecordJson" };
             return shopSupplyEndpoints.Contains(endpoint);
         }
-        public static JsonSerializerOptions GetNoEncodingOption()
+        /// <summary>
+        /// Records as searchable text, without generated ids that would match random numbers.
+        /// </summary>
+        public static JsonSerializerOptions GetSearchOption()
         {
-            JsonSerializerOptions serializerOption = new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
-            return serializerOption;
+            var typeInfoResolver = new DefaultJsonTypeInfoResolver();
+            typeInfoResolver.Modifiers.Add(typeInfo =>
+            {
+                if (typeInfo.Type == typeof(SupplyUsageHistory))
+                {
+                    typeInfo.Properties.Remove(typeInfo.Properties.First(x => x.Name == nameof(SupplyUsageHistory.UsageId)));
+                }
+            });
+            return new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All), TypeInfoResolver = typeInfoResolver };
         }
         public static JsonSerializerOptions GetAPIDocumentationSerializerOption()
         {

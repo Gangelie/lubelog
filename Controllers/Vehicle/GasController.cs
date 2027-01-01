@@ -66,6 +66,7 @@ namespace CarCareTracker.Controllers
             var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
                 Returned = gasRecord.DeletedRequisitionHistory,
+                Retained = gasRecord.RequisitionHistory,
                 Requested = gasRecord.Supplies,
                 Date = convertedRecord.Date,
                 Description = $"Fuel Record {gasRecord.Date}",

@@ -50,7 +50,7 @@ function returnAssignedPart(index, sender, costInputId) {
         return;
     }
     supplyUsageHistory.splice(historyIndex, 1);
-    deletedSupplyUsageHistory.push({ id: part.id, quantity: part.quantity, cost: part.cost });
+    deletedSupplyUsageHistory.push({ id: part.id, usageId: part.usageId, quantity: part.quantity, cost: part.cost });
     $(sender).closest('.supply-row').remove();
     adjustCostForParts(costInputId, -globalParseFloat(part.cost));
     updatePartsSection();

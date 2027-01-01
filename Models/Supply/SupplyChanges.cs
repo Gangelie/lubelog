@@ -7,6 +7,8 @@ namespace CarCareTracker.Models
     {
         /// <summary>Parts to return to the inventory.</summary>
         public List<SupplyUsageHistory> Returned { get; set; } = new List<SupplyUsageHistory>();
+        /// <summary>Parts that remain assigned according to the client, only used to detect outdated requests.</summary>
+        public List<SupplyUsageHistory> Retained { get; set; } = new List<SupplyUsageHistory>();
         /// <summary>Supplies to take from the inventory.</summary>
         public List<SupplyUsage> Requested { get; set; } = new List<SupplyUsage>();
         /// <summary>Date of use.</summary>

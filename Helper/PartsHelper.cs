@@ -86,6 +86,7 @@ namespace CarCareTracker.Helper
             return parts.Select(x => new
             {
                 id = x.Id.ToString(),
+                usageId = x.UsageId ?? string.Empty,
                 date = x.Date.ToShortDateString(),
                 partNumber = x.PartNumber ?? string.Empty,
                 description = x.Description ?? string.Empty,
