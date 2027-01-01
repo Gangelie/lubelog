@@ -3,6 +3,7 @@
 @inject IConfigHelper config
 @inject ITranslationHelper translator
 @inject IPartsUsageLogic partsUsageLogic
+@inject IInventoryLogic inventoryLogic
 @model PartsSection
 @{
     var userConfig = config.GetUserConfig(User);
@@ -11,6 +12,7 @@
     //older entries have no supplier stored, look it up for display only.
     var needsSupplierLookup = Model.VehicleId != default && Model.Parts.Any(x => x.Id != default && string.IsNullOrWhiteSpace(x.PartSupplier));
     var supplies = needsSupplierLookup ? partsUsageLogic.GetAvailableSupplies(Model.VehicleId) : new Dictionary<int, SupplyRecord>();
+    var missingSupplies = inventoryLogic.GetMissingSupplies(Model.Parts);
     var partNumberLabel = translator.Translate(userLanguage, "Part Number");
     var descriptionLabel = translator.Translate(userLanguage, "Description");
     var supplierLabel = translator.Translate(userLanguage, "Supplier");
@@ -51,13 +53,13 @@
                         <td data-label="@unitCostLabel" class="text-end">@(part.Quantity != 0 ? (part.Cost / part.Quantity).ToString("C2") : "")</td>
                         <td data-label="@costLabel" class="text-end">@part.Cost.ToString("C2")</td>
                         <td class="text-end">
-                            @if (part.Id != default)
+                            @if (part.Id != default && !missingSupplies.Contains(part.Id))
                             {
                                 <button type="button" class="btn btn-sm btn-danger" title="@translator.Translate(userLanguage, "Return to inventory")" aria-label="@translator.Translate(userLanguage, "Return to inventory")" onclick="returnAssignedPart(@i, this, '@Model.CostInputId')"><i class="bi bi-trash"></i></button>
                             }
                             else
                             {
-                                <i class="bi bi-info-circle text-body-secondary" title="@translator.Translate(userLanguage, "Not linked to a supply")"></i>
+                                <i class="bi bi-info-circle text-body-secondary" title="@translator.Translate(userLanguage, part.Id == default ? "Not linked to a supply" : "The supply does not exist anymore, this part can not be returned")"></i>
                             }
                         </td>
                     </tr>

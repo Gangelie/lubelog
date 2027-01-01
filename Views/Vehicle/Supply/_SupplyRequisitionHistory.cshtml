@@ -1,10 +1,12 @@
 ﻿@using CarCareTracker.Helper
 @inject IConfigHelper config
 @inject ITranslationHelper translator
+@inject CarCareTracker.Logic.IInventoryLogic inventoryLogic
 @model SupplyRequisitionHistory
 @{
     var userConfig = config.GetUserConfig(User);
     var userLanguage = userConfig.UserLanguage;
+    var missingSupplies = inventoryLogic.GetMissingSupplies(Model.RequisitionHistory);
 }
 <script>
     var supplyUsageHistory = @Json.Serialize(PartsHelper.GetClientHistory(Model.RequisitionHistory));
@@ -47,7 +49,11 @@
                                 </div>
                             </div>
                         </div>
-                        @if (usageHistory.Id != default && !Model.ReadOnly)
+                        @if (missingSupplies.Contains(usageHistory.Id))
+                        {
+                            <i class="bi bi-info-circle text-body-secondary" title="@translator.Translate(userLanguage, "The supply does not exist anymore, this part can not be returned")"></i>
+                        }
+                        else if (usageHistory.Id != default && !Model.ReadOnly)
                         {
                             <button type="button" class="btn btn-danger" onclick="returnAssignedPart(@i, this, '@Model.CostInputId')"><i class="bi bi-trash"></i></button>
                         }

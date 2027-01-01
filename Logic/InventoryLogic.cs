@@ -19,16 +19,20 @@ namespace CarCareTracker.Logic
         bool CompletePlan(PlanRecord plan, GenericRecord? newRecord);
         /// <summary>Replaces a record with one of another type.</summary>
         bool MoveRecord(GenericRecord source, GenericRecord destination);
+        /// <summary>Parts whose supply was deleted, they can not be returned to the inventory.</summary>
+        HashSet<int> GetMissingSupplies(IEnumerable<SupplyUsageHistory> parts);
     }
     public class InventoryLogic : IInventoryLogic
     {
         private readonly IInventoryDataAccess _inventoryDataAccess;
+        private readonly ISupplyRecordDataAccess _supplyRecordDataAccess;
         private readonly IUserLogic _userLogic;
         private readonly IConfigHelper _config;
         private readonly ILogger<InventoryLogic> _logger;
-        public InventoryLogic(IInventoryDataAccess inventoryDataAccess, IUserLogic userLogic, IConfigHelper config, ILogger<InventoryLogic> logger)
+        public InventoryLogic(IInventoryDataAccess inventoryDataAccess, ISupplyRecordDataAccess supplyRecordDataAccess, IUserLogic userLogic, IConfigHelper config, ILogger<InventoryLogic> logger)
         {
             _inventoryDataAccess = inventoryDataAccess;
+            _supplyRecordDataAccess = supplyRecordDataAccess;
             _userLogic = userLogic;
             _config = config;
             _logger = logger;
@@ -78,7 +82,7 @@ namespace CarCareTracker.Logic
                     var storedPart = record.RequisitionHistory.FirstOrDefault(x => x.Id != default && x.Id == returnedPart.Id && x.Quantity == returnedPart.Quantity && x.Cost == returnedPart.Cost);
                     if (storedPart == null)
                     {
-                        return "A returned part is not assigned to this record anymore. Please reload the record";
+                        return "A returned part is not assigned to this record anymore. Please reload the page";
                     }
                     record.RequisitionHistory.Remove(storedPart);
                     returnedParts.Add(storedPart);
@@ -86,7 +90,7 @@ namespace CarCareTracker.Logic
                 var error = RequisitionSupplies(transaction, userId, record, changes);
                 if (error == string.Empty)
                 {
-                    error = RestoreSupplies(transaction, userId, returnedParts, changes.Description);
+                    error = RestoreSupplies(transaction, userId, returnedParts, changes.Description, true);
                 }
                 if (error == string.Empty)
                 {
@@ -108,7 +112,7 @@ namespace CarCareTracker.Logic
                 //parts of a completed plan belong to the record created from it.
                 if (storedRecord is not PlanRecord { Progress: PlanProgress.Done })
                 {
-                    var error = RestoreSupplies(transaction, userId, storedRecord.RequisitionHistory, description);
+                    var error = RestoreSupplies(transaction, userId, storedRecord.RequisitionHistory, description, false);
                     if (error != string.Empty)
                     {
                         return error;
@@ -149,6 +153,10 @@ namespace CarCareTracker.Logic
                 }
                 return false;
             });
+        }
+        public HashSet<int> GetMissingSupplies(IEnumerable<SupplyUsageHistory> parts)
+        {
+            return parts.Select(x => x.Id).Where(x => x != default).Distinct().Where(x => (_supplyRecordDataAccess.GetSupplyRecordById(x)?.Id ?? default) == default).ToHashSet();
         }
         private static void SaveGenericRecord(IInventoryTransaction transaction, GenericRecord record)
         {
@@ -219,7 +227,9 @@ namespace CarCareTracker.Logic
             }
             return string.Empty;
         }
-        private string RestoreSupplies(IInventoryTransaction transaction, int userId, List<SupplyUsageHistory> parts, string description)
+        /// <param name="retainsRecord">The record would lose the part without it being in the inventory again.
+        /// If the record itself is deleted there is nothing left to return such a part from.</param>
+        private string RestoreSupplies(IInventoryTransaction transaction, int userId, List<SupplyUsageHistory> parts, string description, bool retainsRecord)
         {
             //older entries are not linked to a supply.
             foreach (SupplyUsageHistory part in parts.Where(x => x.Id != default))
@@ -227,7 +237,11 @@ namespace CarCareTracker.Logic
                 var supply = transaction.Get<SupplyRecord>(part.Id);
                 if (supply == null)
                 {
-                    _logger.LogError($"Unable to find supply with id {part.Id}");
+                    if (retainsRecord)
+                    {
+                        return "The supply of a returned part does not exist anymore. The part remains assigned to this record. Please reload the page";
+                    }
+                    _logger.LogWarning($"Unable to find supply with id {part.Id}");
                     continue;
                 }
                 if (!CanUseSupply(userId, supply))
