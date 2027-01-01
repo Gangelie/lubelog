@@ -878,7 +878,7 @@ function getSavedCSVExportParameters(mode) {
         }
     }
 }
-function exportVehicleData(mode) {
+function exportVehicleData(mode, exportUrl = '/Vehicle/ExportFromVehicleToCsv') {
     var vehicleId = GetVehicleId().vehicleId;
     let bypassRecordTypes = ['PlanRecord', 'EquipmentRecord'];
     if (!bypassRecordTypes.includes(mode)) {
@@ -905,7 +905,7 @@ function exportVehicleData(mode) {
                 }).then(function (result) {
                     if (result.isConfirmed) {
                         sessionStorage.setItem(`${vehicleId}_csvExportParameters_${mode}`, JSON.stringify(result.value.exportParamsData));
-                        $.post('/Vehicle/ExportFromVehicleToCsv', { vehicleId: vehicleId, mode: mode, exportParameters: result.value.exportParamsData }, function (data) {
+                        $.post(exportUrl, { vehicleId: vehicleId, mode: mode, exportParameters: result.value.exportParamsData }, function (data) {
                             if (isOperationResponse(data)) {
                                 return;
                             }

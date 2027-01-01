@@ -101,3 +101,6 @@ function getRowsByPartNumber(tabName, searchString) {
     }
     return $(`#${tabName} table tbody tr td[data-part-keys]`).filter((index, elem) => $(elem).attr('data-part-keys').split('|').some(x => x.includes(searchKey))).parent();
 }
+function exportPartsUsage() {
+    exportVehicleData('PartsUsage', '/Vehicle/ExportPartsUsageToCsv');
+}

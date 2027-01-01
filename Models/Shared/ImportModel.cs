@@ -33,6 +33,7 @@ namespace CarCareTracker.Models
         public string PartNumber { get; set; } = string.Empty;
         public string PartSupplier { get; set; } = string.Empty;
         public string PartQuantity { get; set; } = string.Empty;
+        public string SupplyId { get; set; } = string.Empty;
         public string Tags { get; set; } = string.Empty;
         public string IsEquipped { get; set; } = string.Empty;
         public Dictionary<string,string> ExtraFields {get;set; } = new Dictionary<string, string>();

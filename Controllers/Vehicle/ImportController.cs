@@ -273,12 +273,12 @@ namespace CarCareTracker.Controllers
                         Tags = string.Join(" ", x.Tags),
                         ExtraFields = x.ExtraFields
                     });
-                    using (var writer = new StreamWriter(fullExportFilePath))
+                    using (var writer = PartsCsvHelper.CreateWriter(fullExportFilePath))
                     {
                         using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture))
                         {
                             //custom writer
-                            StaticHelper.WriteGenericRecordExportModel(csv, exportData);
+                            StaticHelper.WriteGenericRecordExportModel(csv, exportData, PartsCsvHelper.GetRecordColumns(vehicleRecords));
                         }
                         writer.Dispose();
                     }
@@ -328,11 +328,11 @@ namespace CarCareTracker.Controllers
                         Tags = string.Join(" ", x.Tags),
                         ExtraFields = x.ExtraFields
                     });
-                    using (var writer = new StreamWriter(fullExportFilePath))
+                    using (var writer = PartsCsvHelper.CreateWriter(fullExportFilePath))
                     {
                         using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture))
                         {
-                            StaticHelper.WriteGenericRecordExportModel(csv, exportData);
+                            StaticHelper.WriteGenericRecordExportModel(csv, exportData, PartsCsvHelper.GetRecordColumns(vehicleRecords));
                         }
                     }
                     return Json($"/{fileNameToExport}");
@@ -381,11 +381,11 @@ namespace CarCareTracker.Controllers
                         Tags = string.Join(" ", x.Tags),
                         ExtraFields = x.ExtraFields
                     });
-                    using (var writer = new StreamWriter(fullExportFilePath))
+                    using (var writer = PartsCsvHelper.CreateWriter(fullExportFilePath))
                     {
                         using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture))
                         {
-                            StaticHelper.WriteGenericRecordExportModel(csv, exportData);
+                            StaticHelper.WriteGenericRecordExportModel(csv, exportData, PartsCsvHelper.GetRecordColumns(vehicleRecords));
                         }
                     }
                     return Json($"/{fileNameToExport}");
@@ -488,11 +488,11 @@ namespace CarCareTracker.Controllers
                         Tags = string.Join(" ", x.Tags),
                         ExtraFields = x.ExtraFields
                     });
-                    using (var writer = new StreamWriter(fullExportFilePath))
+                    using (var writer = PartsCsvHelper.CreateWriter(fullExportFilePath))
                     {
                         using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture))
                         {
-                            StaticHelper.WriteSupplyRecordExportModel(csv, exportData);
+                            StaticHelper.WriteSupplyRecordExportModel(csv, exportData, PartsCsvHelper.GetSupplyColumns(vehicleRecords, GetSupplyHistories(vehicleRecords, GetPartUsages(vehicleId))));
                         }
                     }
                     return Json($"/{fileNameToExport}");
@@ -1081,10 +1081,7 @@ namespace CarCareTracker.Controllers
                             }
                             if (convertedRecords.Any())
                             {
-                                foreach (var convertedRecord in convertedRecords)
-                                {
-                                    _supplyRecordDataAccess.SaveSupplyRecordToVehicle(convertedRecord);
-                                }
+                                return Json(ImportSupplies(vehicleId, convertedRecords, importModels.Select(x => x.SupplyId).ToList()));
                             }
                         }
                         break;
