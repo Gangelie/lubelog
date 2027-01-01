@@ -27,14 +27,14 @@
         @foreach (var fact in facts)
         {
             <div class="col">
-                <small class="text-secondary d-block">@fact.Label</small>
+                <small class="text-body-secondary d-block">@fact.Label</small>
                 <span>@fact.Value</span>
             </div>
         }
     </div>
     @if (isCalculated)
     {
-        <div class="text-secondary small px-1 mb-2">@T("Calculated values are the remaining stock plus all recorded usage. Manual changes to the stock are not recorded.")</div>
+        <div class="text-body-secondary small px-1 mb-2">@T("Calculated values are the remaining stock plus all recorded usage. Manual changes to the stock are not recorded.")</div>
     }
     @if (Model.Usages.Any())
     {
@@ -59,7 +59,7 @@
                         <td data-label="@T("Vehicle")">@usage.VehicleName</td>
                         <td data-label="@T("Record")">
                             <span>
-                                <small class="text-secondary d-block">@T(StaticHelper.GetImportModeName(usage.RecordType, false))@(usage.IsPlanned ? $" ({T("planned")})" : "")</small>
+                                <small class="text-body-secondary d-block">@T(StaticHelper.GetImportModeName(usage.RecordType, false))@(usage.IsPlanned ? $" ({T("planned")})" : "")</small>
                                 <a href="@PartsHelper.GetRecordUrl(usage)">@OrUnknown(usage.RecordDescription)</a>
                             </span>
                         </td>
@@ -75,16 +75,16 @@
     }
     else if (Model.UnresolvedQuantity == 0)
     {
-        <div class="text-secondary small px-1">@T("This supply has not been used yet")</div>
+        <div class="text-body-secondary small px-1">@T("This supply has not been used yet")</div>
     }
     @if (Model.UnresolvedQuantity > 0)
     {
-        <div class="text-secondary small px-1" id="supplyUnresolvedUsage"><i class="bi bi-info-circle me-1"></i>@T("Used quantity without an available record"): @PartsHelper.FormatDecimal(Model.UnresolvedQuantity)</div>
+        <div class="text-body-secondary small px-1" id="supplyUnresolvedUsage"><i class="bi bi-info-circle me-1"></i>@T("Used quantity without an available record"): @PartsHelper.FormatDecimal(Model.UnresolvedQuantity)</div>
     }
     @if (Model.Log.Any())
     {
         <details class="small px-1 mt-2">
-            <summary class="text-secondary">@T("Supply Requisition History")</summary>
+            <summary class="text-body-secondary">@PartsHelper.GetRequisitionHistoryLabel(T)</summary>
             <table class="table table-sm mb-0 parts-table">
                 <thead>
                     <tr>

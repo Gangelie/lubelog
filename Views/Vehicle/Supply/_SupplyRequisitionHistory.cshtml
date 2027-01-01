@@ -12,7 +12,7 @@
 </script>
 <div id="supplyUsageHistoryModalContainer" class="d-none">
     <div class="modal-header">
-        <h5 class="modal-title">@translator.Translate(userLanguage, "Supply Requisition History")</h5>
+        <h5 class="modal-title">@PartsHelper.GetRequisitionHistoryLabel(x => translator.Translate(userLanguage, x))</h5>
     </div>
     <div class="modal-body">
         @if (Model.RequisitionHistory.Any())
@@ -23,7 +23,7 @@
                     var usageHistory = Model.RequisitionHistory[i];
                     <div class="d-flex supply-row p-2 align-items-center border rounded mb-2">
                         <div class="d-flex flex-column flex-grow-1">
-                            <small class="text-secondary">
+                            <small class="text-body-secondary">
                                 @StaticHelper.TruncateStrings(usageHistory.Date.ToShortDateString())
                             </small>
                             <span class="text-wrap pe-2 break-all">
@@ -33,16 +33,16 @@
                                 @if (!string.IsNullOrWhiteSpace(usageHistory.PartNumber))
                                 {
                                     <div class="d-flex flex-column text-truncate">
-                                        <small class="text-secondary">@translator.Translate(userLanguage, "Part Number")</small>
+                                        <small class="text-body-secondary">@translator.Translate(userLanguage, "Part Number")</small>
                                         <small>@usageHistory.PartNumber</small>
                                     </div>
                                 }
                                 <div class="d-flex flex-column text-truncate">
-                                    <small class="text-secondary">@translator.Translate(userLanguage, "Quantity")</small>
+                                    <small class="text-body-secondary">@translator.Translate(userLanguage, "Quantity")</small>
                                     <small>@PartsHelper.FormatDecimal(usageHistory.Quantity)</small>
                                 </div>
                                 <div class="d-flex flex-column text-truncate">
-                                    <small class="text-secondary">@translator.Translate(userLanguage, "Cost")</small>
+                                    <small class="text-body-secondary">@translator.Translate(userLanguage, "Cost")</small>
                                     <small>@usageHistory.Cost.ToString("C2")</small>
                                 </div>
                             </div>

@@ -110,6 +110,15 @@ namespace CarCareTracker.Helper
             };
             return $"/Vehicle/Index?vehicleId={usage.VehicleId}&tab={tab}&id={usage.RecordId}";
         }
+        /// <summary>
+        /// The fork's own label takes precedence, languages without one keep their translation of the original label.
+        /// </summary>
+        public static string GetRequisitionHistoryLabel(Func<string, string> translate)
+        {
+            const string label = "Supply Transaction History";
+            var translation = translate(label);
+            return translation == label ? translate("Supply Requisition History") : translation;
+        }
         public static string GetDistanceUnit(bool useHours, bool useMPG)
         {
             return useHours ? "h" : (useMPG ? "mi." : "km");
