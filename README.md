@@ -10,13 +10,14 @@
 | Feature | What this fork adds |
 | --- | --- |
 | **Fuel grade selection** | An optional fuel-grade dropdown for gasoline and diesel refueling records, with configurable choices and automatic selection based on the latest recorded grade. Fuel-grade data is supported in the API and CSV workflows. |
+| **Parts traceability** | Parts are listed directly in service, repair and upgrade dialogs and overviews, and can be found by part number regardless of spaces and hyphens. Every supply shows where, when and at which odometer reading it was used. Includes extended CSV exports and a parts usage history export. |
 | **Tire season tracking** | An optional **Summer**, **Winter** or **All Season** value on fuel records. The last recorded season is suggested for new refueling entries; the value is also available through CSV/API and optional fuel-table columns. |
 | **Mobile-first fuel entry** | A more convenient phone layout for adding/editing refueling records, including quick tire-season choices, a compact header with save/back actions, and collapsible additional details. Existing desktop behavior is preserved. |
 | **Vehicle profile notes** | A multiline **Vehicle Notes (optional)** field in the Add/Edit Vehicle dialog, useful for engine codes, transmission details, equipment and other permanent vehicle information. Line breaks and Unicode characters are retained. |
 
 These fields are optional. Existing vehicle and fuel records without them continue to work; **no database schema migration is required** for LiteDB or PostgreSQL.
 
-For configuration, API behavior and the optional tire-season tag migration, see [Fuel grade and tire season documentation](docs/fuel-grade.md).
+For configuration, API behavior and the optional tire-season tag migration, see [Fuel grade and tire season documentation](docs/fuel-grade.md). Cost rules, CSV columns and known limitations of parts traceability are described in the [parts traceability documentation](docs/parts-traceability.md).
 
 ## Build and run this fork with Docker
 

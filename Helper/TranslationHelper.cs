@@ -59,6 +59,10 @@ namespace CarCareTracker.Helper
             {
                 return dictionary[translationKey];
             }
+            else if (GetBundledTranslation(userLanguage).TryGetValue(translationKey, out string? bundledTranslation))
+            {
+                return bundledTranslation;
+            }
             else if (create && File.Exists(translationFilePath))
             {
                 //create entry
@@ -68,6 +72,37 @@ namespace CarCareTracker.Helper
                 return text;
             }
             return text;
+        }
+        /// <summary>
+        /// Translations of labels that are specific to this fork and therefore missing in downloaded translations.
+        /// Matched by language only, e.g. de.json for de and de_DE. The user's own translation always takes precedence.
+        /// </summary>
+        private Dictionary<string, string> GetBundledTranslation(string userLanguage)
+        {
+            var language = (userLanguage ?? string.Empty).Split('_', '-')[0].ToLowerInvariant();
+            //only plain language codes, the name is used as part of a path.
+            if (language == "en" || language == string.Empty || !language.All(char.IsAsciiLetter))
+            {
+                return new Dictionary<string, string>();
+            }
+            return _cache.GetOrCreate<Dictionary<string, string>>($"lang_bundled_{language}", entry =>
+            {
+                entry.SlidingExpiration = TimeSpan.FromHours(1);
+                var translationFilePath = _fileHelper.GetFullFilePath($"/defaults/translations/{language}.json");
+                if (string.IsNullOrWhiteSpace(translationFilePath))
+                {
+                    return new Dictionary<string, string>();
+                }
+                try
+                {
+                    return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(translationFilePath)) ?? new Dictionary<string, string>();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex.Message);
+                    return new Dictionary<string, string>();
+                }
+            }) ?? new Dictionary<string, string>();
         }
         private Dictionary<string, string> GetDefaultTranslation()
         {
@@ -97,6 +132,10 @@ namespace CarCareTracker.Helper
             if (userLanguage == "en_US")
             {
                 return defaultTranslation;
+            }
+            foreach (var translation in GetBundledTranslation(userLanguage))
+            {
+                defaultTranslation[translation.Key] = translation.Value;
             }
             var translationFilePath = _fileHelper.GetFullFilePath($"/translations/{userLanguage}.json");
             if (!string.IsNullOrWhiteSpace(translationFilePath))
