@@ -15,6 +15,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Plan/_PlanRecords", result);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SavePlanRecordToVehicleId(PlanRecordInput planRecord)
         {
             //security check.
@@ -28,26 +29,25 @@ namespace CarCareTracker.Controllers
                 planRecord.DateCreated = DateTime.Now.ToString("G");
             }
             planRecord.DateModified = DateTime.Now.ToString("G");
-            //move files from temp.
-            planRecord.Files = planRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
-            if (planRecord.Supplies.Any())
+            var convertedRecord = planRecord.ToPlanRecord();
+            var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
-                planRecord.RequisitionHistory.AddRange(RequisitionSupplyRecordsByUsage(planRecord.Supplies, DateTime.Parse(planRecord.DateCreated), planRecord.Description));
-                if (planRecord.CopySuppliesAttachment)
-                {
-                    planRecord.Files.AddRange(GetSuppliesAttachments(planRecord.Supplies));
-                }
-            }
-            if (planRecord.DeletedRequisitionHistory.Any())
+                Returned = planRecord.DeletedRequisitionHistory,
+                Retained = planRecord.RequisitionHistory,
+                Requested = planRecord.Supplies,
+                Date = convertedRecord.DateCreated,
+                Description = planRecord.Description,
+                CopyAttachments = planRecord.CopySuppliesAttachment
+            }, () =>
             {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(planRecord.DeletedRequisitionHistory, planRecord.Description);
-            }
-            var result = _planRecordDataAccess.SavePlanRecordToVehicle(planRecord.ToPlanRecord());
-            if (result)
+                //move files from temp.
+                convertedRecord.Files = convertedRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
+            }));
+            if (response.Success)
             {
-                _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(planRecord.ToPlanRecord(), planRecord.Id == default ? "planrecord.add" : "planrecord.update", User.Identity?.Name ?? string.Empty));
+                _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(convertedRecord, planRecord.Id == default ? "planrecord.add" : "planrecord.update", User.Identity?.Name ?? string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(response);
         }
         [HttpPost]
         public IActionResult SavePlanRecordTemplateToVehicleId(PlanRecordInput planRecord)
@@ -64,6 +64,8 @@ namespace CarCareTracker.Controllers
                 return Json(OperationResponse.Failed("A template with that description already exists for this vehicle"));
             }
             planRecord.Files = planRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
+            //templates only contain a selection, they never have parts assigned.
+            planRecord.RequisitionHistory = new List<SupplyUsageHistory>();
             var result = _planRecordTemplateDataAccess.SavePlanRecordTemplateToVehicle(planRecord);
             return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
         }
@@ -114,6 +116,7 @@ namespace CarCareTracker.Controllers
             }
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult ConvertPlanRecordTemplateToPlanRecord(int planRecordTemplateId)
         {
             var existingRecord = _planRecordTemplateDataAccess.GetPlanRecordTemplateById(planRecordTemplateId);
@@ -167,16 +170,19 @@ namespace CarCareTracker.Controllers
             existingRecord.DateCreated = DateTime.Now.ToString("G");
             existingRecord.DateModified = DateTime.Now.ToString("G");
             existingRecord.Id = default;
-            if (existingRecord.Supplies.Any())
+            var convertedRecord = existingRecord.ToPlanRecord();
+            var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
-                existingRecord.RequisitionHistory = RequisitionSupplyRecordsByUsage(existingRecord.Supplies, DateTime.Parse(existingRecord.DateCreated), existingRecord.Description);
-                if (existingRecord.CopySuppliesAttachment)
-                {
-                    existingRecord.Files.AddRange(GetSuppliesAttachments(existingRecord.Supplies));
-                }
+                Requested = existingRecord.Supplies,
+                Date = convertedRecord.DateCreated,
+                Description = existingRecord.Description,
+                CopyAttachments = existingRecord.CopySuppliesAttachment
+            }));
+            if (response.Success)
+            {
+                response.Message = "Plan Record Added";
             }
-            var result = _planRecordDataAccess.SavePlanRecordToVehicle(existingRecord.ToPlanRecord());
-            return Json(OperationResponse.Conditional(result, "Plan Record Added", StaticHelper.GenericErrorMessage));
+            return Json(response);
         }
         [HttpPost]
         public IActionResult ConvertPlanRecordToPlanRecordTemplate(int planRecordId)
@@ -275,6 +281,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Plan/_PlanRecordModal", new PlanRecordInput() { ExtraFields = _extraFieldDataAccess.GetExtraFieldsById((int)ImportMode.PlanRecord).ExtraFields });
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult UpdatePlanRecordProgress(int planRecordId, PlanProgress planProgress, int odometer = 0)
         {
             if (planRecordId == default)
@@ -287,16 +294,20 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
+            if (existingRecord.Progress == PlanProgress.Done && existingRecord.RequisitionHistory.Any())
+            {
+                //parts would be assigned to more than one record.
+                return Json(OperationResponse.Failed(_translator.Translate(_config.GetUserConfig(User).UserLanguage, "This plan is already completed")));
+            }
             existingRecord.Progress = planProgress;
             existingRecord.DateModified = DateTime.Now;
-            var result = _planRecordDataAccess.SavePlanRecordToVehicle(existingRecord);
+            GenericRecord? newRecord = null;
             if (planProgress == PlanProgress.Done)
             {
-                int newRecordId = 0;
                 //convert plan record to service/upgrade/repair record.
                 if (existingRecord.ImportMode == ImportMode.ServiceRecord)
                 {
-                    var newRecord = new ServiceRecord()
+                    newRecord = new ServiceRecord()
                     {
                         VehicleId = existingRecord.VehicleId,
                         Date = DateTime.Now.Date,
@@ -308,12 +319,10 @@ namespace CarCareTracker.Controllers
                         RequisitionHistory = existingRecord.RequisitionHistory,
                         ExtraFields = existingRecord.ExtraFields
                     };
-                    _serviceRecordDataAccess.SaveServiceRecordToVehicle(newRecord);
-                    newRecordId = newRecord.Id;
                 }
                 else if (existingRecord.ImportMode == ImportMode.RepairRecord)
                 {
-                    var newRecord = new CollisionRecord()
+                    newRecord = new CollisionRecord()
                     {
                         VehicleId = existingRecord.VehicleId,
                         Date = DateTime.Now.Date,
@@ -325,12 +334,10 @@ namespace CarCareTracker.Controllers
                         RequisitionHistory = existingRecord.RequisitionHistory,
                         ExtraFields = existingRecord.ExtraFields
                     };
-                    _collisionRecordDataAccess.SaveCollisionRecordToVehicle(newRecord);
-                    newRecordId = newRecord.Id;
                 }
                 else if (existingRecord.ImportMode == ImportMode.UpgradeRecord)
                 {
-                    var newRecord = new UpgradeRecord()
+                    newRecord = new UpgradeRecord()
                     {
                         VehicleId = existingRecord.VehicleId,
                         Date = DateTime.Now.Date,
@@ -342,10 +349,16 @@ namespace CarCareTracker.Controllers
                         RequisitionHistory = existingRecord.RequisitionHistory,
                         ExtraFields = existingRecord.ExtraFields
                     };
-                    _upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(newRecord);
-                    newRecordId = newRecord.Id;
                 }
-                if (newRecordId != default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
+            }
+            //the parts are moved to the new record.
+            if (!_inventoryLogic.CompletePlan(existingRecord, newRecord))
+            {
+                return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+            }
+            if (planProgress == PlanProgress.Done)
+            {
+                if (newRecord != null && _config.GetUserConfig(User).EnableAutoOdometerInsert)
                 {
                     _odometerLogic.AutoInsertOdometerRecord(new OdometerRecord
                     {
@@ -354,7 +367,7 @@ namespace CarCareTracker.Controllers
                         Mileage = odometer,
                         Notes = $"{_translator.Translate(_config.GetUserConfig(User).UserLanguage, StaticHelper.GetAutoInsertVerbiage(ImportMode.PlanRecord, false))}: {existingRecord.Description}",
                         ExtraFields = existingRecord.ExtraFields,
-                        Files = StaticHelper.CreateAttachmentFromRecord(existingRecord.ImportMode, newRecordId, existingRecord.Description)
+                        Files = StaticHelper.CreateAttachmentFromRecord(existingRecord.ImportMode, newRecord.Id, existingRecord.Description)
                     });
                 }
                 //push back any reminders
@@ -370,11 +383,8 @@ namespace CarCareTracker.Controllers
                     }
                 }
             }
-            if (result)
-            {
-                _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(existingRecord, "planrecord.update", User.Identity?.Name ?? string.Empty));
-            }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(existingRecord, "planrecord.update", User.Identity?.Name ?? string.Empty));
+            return Json(OperationResponse.Succeed());
         }
         [HttpGet]
         public IActionResult GetPlanRecordTemplateForEditById(int planRecordTemplateId)
@@ -418,6 +428,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Plan/_PlanRecordModal", convertedResult);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeletePlanRecordById(int planRecordId)
         {
             var existingRecord = _planRecordDataAccess.GetPlanRecordById(planRecordId);
@@ -426,17 +437,13 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
-            //restore any requisitioned supplies if it has not been converted to other record types.
-            if (existingRecord.RequisitionHistory.Any() && existingRecord.Progress != PlanProgress.Done)
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
-            }
-            var result = _planRecordDataAccess.DeletePlanRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory if it has not been converted to other record types.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<PlanRecord>(GetUserID(), existingRecord.Id, existingRecord.Description));
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(existingRecord, "planrecord.delete", User.Identity?.Name ?? string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(response);
         }
     }
 }

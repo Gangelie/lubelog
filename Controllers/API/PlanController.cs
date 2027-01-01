@@ -177,7 +177,11 @@ namespace CarCareTracker.Controllers
                     ExtraFields = input.ExtraFields,
                     Files = input.Files
                 };
-                _planRecordDataAccess.SavePlanRecordToVehicle(planRecord);
+                if (!_planRecordDataAccess.SavePlanRecordToVehicle(planRecord))
+                {
+                    Response.StatusCode = 500;
+                    return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                }
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(planRecord, "planrecord.add.api", User.Identity?.Name ?? string.Empty));
                 return Json(OperationResponse.Succeed("Plan Record Added", new { recordId = planRecord.Id }));
             }
@@ -190,6 +194,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/planrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeletePlanRecord(int id)
         {
             var existingRecord = _planRecordDataAccess.GetPlanRecordById(id);
@@ -204,26 +209,24 @@ namespace CarCareTracker.Controllers
                 Response.StatusCode = 403;
                 return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
-            }
-            var result = _planRecordDataAccess.DeletePlanRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory if it has not been converted to other record types.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<PlanRecord>(GetUserID(), existingRecord.Id, existingRecord.Description), "Plan Record Deleted");
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(existingRecord, "planrecord.delete.api", User.Identity?.Name ?? string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, "Plan Record Deleted"));
+            return Json(response);
         }
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/planrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdatePlanRecordJson([FromBody] PlanRecordExportModel input) => UpdatePlanRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/planrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdatePlanRecord(PlanRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||
@@ -274,6 +277,12 @@ namespace CarCareTracker.Controllers
                         Response.StatusCode = 403;
                         return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
                     }
+                    if (existingRecord.Progress == PlanProgress.Done && existingRecord.RequisitionHistory.Any())
+                    {
+                        //parts belong to the record that was created when the plan was completed.
+                        Response.StatusCode = 400;
+                        return Json(OperationResponse.Failed("This plan is already completed"));
+                    }
                     existingRecord.DateModified = DateTime.Now;
                     existingRecord.Description = input.Description;
                     existingRecord.Notes = string.IsNullOrWhiteSpace(input.Notes) ? "" : input.Notes;
@@ -283,7 +292,11 @@ namespace CarCareTracker.Controllers
                     existingRecord.Progress = parsedProgress;
                     existingRecord.Files = input.Files;
                     existingRecord.ExtraFields = input.ExtraFields;
-                    _planRecordDataAccess.SavePlanRecordToVehicle(existingRecord);
+                    if (!_planRecordDataAccess.SavePlanRecordToVehicle(existingRecord))
+                    {
+                        Response.StatusCode = 500;
+                        return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                    }
                     _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromPlanRecord(existingRecord, "planrecord.update.api", User.Identity?.Name ?? string.Empty));
                 }
                 else

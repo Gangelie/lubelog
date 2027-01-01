@@ -84,7 +84,7 @@
     function getSelectedSuppliesFromModel() {
         @foreach(SupplyUsage supplyUsage in Model.Supplies)
         {
-        @:selectedSupplies.push({supplyId: @supplyUsage.SupplyId, quantity: @supplyUsage.Quantity})
+        @:selectedSupplies.push({supplyId: @supplyUsage.SupplyId, quantity: '@PartsHelper.FormatDecimal(supplyUsage.Quantity)'})
         }
     }
     function getPlanRecordModelData() {

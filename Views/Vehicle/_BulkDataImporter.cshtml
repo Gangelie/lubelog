@@ -48,6 +48,19 @@
         let mode = "@Model";
         window.open(`/Vehicle/GenerateCsvSample?mode=${mode}&vehicleId=${GetVehicleId().vehicleId}`);
     }
+    function showImportResults(data) {
+        if (data.additionalData == undefined || data.additionalData.length == 0) {
+            return false;
+        }
+        $('.importValidationErrorContainer').show();
+        $('.importValidationError').html("");
+        //messages contain text from the uploaded file
+        $('.importValidationError').append($("<div class='p-2 fw-bold'></div>").text(data.message));
+        data.additionalData.map(x => {
+            $('.importValidationError').append($(`<div class='p-2 ${x.success ? "text-success-emphasis" : "text-danger-emphasis"}'></div>`).text(x.message));
+        });
+        return true;
+    }
     function importFromCsv() {
         var vehicleId = GetVehicleId().vehicleId;
         var mode = "@Model";
@@ -56,7 +69,9 @@
             sloader.hide();
             if (data.success) {
                 successToast(data.message);
-                hideBulkImportModal();
+                if (!showImportResults(data)) {
+                    hideBulkImportModal();
+                }
                 if (mode == "GasRecord") {
                     getVehicleGasRecords(vehicleId);
                 } else if (mode == "ServiceRecord") {
@@ -78,18 +93,8 @@
                 }
             } else {
                 errorToast(data.message);
-                if (data.additionalData != undefined && data.additionalData.length > 0){
-                    $('.importValidationErrorContainer').show();
-                    $('.importValidationError').html("");
-                    data.additionalData.map(x => {
-                        if (x.success){
-                            let importResult = $(`<div class='p-2 text-success'>${x.message}</div>`);
-                            $('.importValidationError').append(importResult);
-                        } else {
-                            let importResult = $(`<div class='p-2 text-danger'>${x.message}</div>`);
-                            $('.importValidationError').append(importResult);
-                        }
-                    });
+                if (showImportResults(data) && mode == "SupplyRecord") {
+                    getVehicleSupplyRecords(vehicleId); //other rows might have been imported
                 }
             }
         });

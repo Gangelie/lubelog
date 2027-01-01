@@ -24,6 +24,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Upgrade/_UpgradeRecords", result);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveUpgradeRecordToVehicleId(UpgradeRecordInput upgradeRecord)
         {
             //security check.
@@ -31,19 +32,23 @@ namespace CarCareTracker.Controllers
             {
                 return Json(OperationResponse.Failed("Access Denied"));
             }
-            //move files from temp.
-            upgradeRecord.Files = upgradeRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
-            if (upgradeRecord.Supplies.Any())
+            var convertedRecord = upgradeRecord.ToUpgradeRecord();
+            var response = GetInventoryResponse(_inventoryLogic.SaveRecord(GetUserID(), convertedRecord, new SupplyChanges
             {
-                upgradeRecord.RequisitionHistory.AddRange(RequisitionSupplyRecordsByUsage(upgradeRecord.Supplies, DateTime.Parse(upgradeRecord.Date), upgradeRecord.Description));
-                if (upgradeRecord.CopySuppliesAttachment)
-                {
-                    upgradeRecord.Files.AddRange(GetSuppliesAttachments(upgradeRecord.Supplies));
-                }
-            }
-            if (upgradeRecord.DeletedRequisitionHistory.Any())
+                Returned = upgradeRecord.DeletedRequisitionHistory,
+                Retained = upgradeRecord.RequisitionHistory,
+                Requested = upgradeRecord.Supplies,
+                Date = convertedRecord.Date,
+                Description = upgradeRecord.Description,
+                CopyAttachments = upgradeRecord.CopySuppliesAttachment
+            }, () =>
             {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(upgradeRecord.DeletedRequisitionHistory, upgradeRecord.Description);
+                //move files from temp.
+                convertedRecord.Files = convertedRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
+            }));
+            if (!response.Success)
+            {
+                return Json(response);
             }
             //push back any reminders
             if (upgradeRecord.ReminderRecordId.Any())
@@ -53,13 +58,8 @@ namespace CarCareTracker.Controllers
                     PushbackRecurringReminderRecordWithChecks(reminderRecordId, DateTime.Parse(upgradeRecord.Date), upgradeRecord.Mileage);
                 }
             }
-            var convertedRecord = upgradeRecord.ToUpgradeRecord();
-            var result = _upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(convertedRecord);
-            if (result)
-            {
-                _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(convertedRecord, upgradeRecord.Id == default ? "upgraderecord.add" : "upgraderecord.update", User.Identity?.Name ?? string.Empty));
-            }
-            if (convertedRecord != default && upgradeRecord.Id == default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
+            _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(convertedRecord, upgradeRecord.Id == default ? "upgraderecord.add" : "upgraderecord.update", User.Identity?.Name ?? string.Empty));
+            if (upgradeRecord.Id == default && _config.GetUserConfig(User).EnableAutoOdometerInsert)
             {
                 _odometerLogic.AutoInsertOdometerRecord(new OdometerRecord
                 {
@@ -70,7 +70,7 @@ namespace CarCareTracker.Controllers
                     Files = StaticHelper.CreateAttachmentFromRecord(ImportMode.UpgradeRecord, convertedRecord.Id, convertedRecord.Description)
                 });
             }
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(response);
         }
         [HttpGet]
         public IActionResult GetAddUpgradeRecordPartialView()
@@ -111,19 +111,16 @@ namespace CarCareTracker.Controllers
             {
                 return OperationResponse.Failed("Access Denied");
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
-            }
-            var result = _upgradeRecordDataAccess.DeleteUpgradeRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<UpgradeRecord>(GetUserID(), existingRecord.Id, existingRecord.Description));
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(existingRecord, "upgraderecord.delete", User.Identity?.Name ?? string.Empty));
             }
-            return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
+            return response;
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteUpgradeRecordById(int upgradeRecordId)
         {
             var result = DeleteUpgradeRecordWithChecks(upgradeRecordId);

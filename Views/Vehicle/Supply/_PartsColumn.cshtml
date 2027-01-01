@@ -1,0 +1,24 @@
+@using CarCareTracker.Helper
+@inject IConfigHelper config
+@inject ITranslationHelper translator
+@model List<SupplyUsageHistory>
+@{
+    const int visibleParts = 3;
+    var userLanguage = config.GetUserConfig(User).UserLanguage;
+}
+<div class="parts-list">
+    @foreach (SupplyUsageHistory part in Model.Take(visibleParts))
+    {
+        <div>@PartsHelper.FormatDecimal(part.Quantity)x @PartsHelper.GetPartLabel(part.PartNumber, part.Description)</div>
+    }
+    @if (Model.Count > visibleParts)
+    {
+        <details onclick="noPropagation()" onmouseup="noPropagation()" ontouchstart="noPropagation()" ontouchend="noPropagation()">
+            <summary class="text-body-secondary">+@(Model.Count - visibleParts) @translator.Translate(userLanguage, "more")</summary>
+            @foreach (SupplyUsageHistory part in Model.Skip(visibleParts))
+            {
+                <div>@PartsHelper.FormatDecimal(part.Quantity)x @PartsHelper.GetPartLabel(part.PartNumber, part.Description)</div>
+            }
+        </details>
+    }
+</div>

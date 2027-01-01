@@ -211,16 +211,16 @@
                 <img src="@config.GetLogoUrl()" class="lubelogger-logo" />
             </div>
         </div>
-        <table class="table table-hover gas-record-table @(userConfig.UseGridInMobile ? "" : "ll-responsive-table")" style="--gas-cost-width:@(costColumnChars)ch;--gas-unit-cost-width:@(unitCostColumnChars)ch;">
-            <thead class="sticky-top">
+        <table class="table table-hover gas-record-table @(userConfig.UseGridInMobile ? "" : "ll-responsive-table")" style="--gas-cost-chars:@(costColumnChars);--gas-unit-cost-chars:@(unitCostColumnChars);">
+            <thead class="sticky-top" lang="@userLanguage.Replace('_', '-')">
                 <tr class="d-flex">
                     <th scope="col" class="text-truncate" data-column="daterefueled">@translator.Translate(userLanguage, "Date Refueled")</th>
-                    <th scope="col" class="text-truncate" data-column="odometer">@($"{translator.Translate(userLanguage, "Odometer")}({distanceUnit})")</th>
+                    <th scope="col" class="text-truncate" data-column="odometer">@translator.Translate(userLanguage, "Odometer")<wbr>@($"({distanceUnit})")</th>
                     <th scope="col" class="text-truncate" data-column="delta" style="cursor:pointer;" onclick="toggleSort('gas-tab-pane', this)">@($"Δ({distanceUnit})")</th>
-                    <th scope="col" class="text-truncate" data-column="consumption" data-gas="consumption" data-unit="@consumptionUnit" onclick="toggleSort('gas-tab-pane', this)" oncontextmenu="toggleUnits(this)" style="cursor:pointer;">@($"{translator.Translate(userLanguage, "Consumption")}({consumptionUnit})")</th>
+                    <th scope="col" class="text-truncate" data-column="consumption" data-gas="consumption" data-unit="@consumptionUnit" onclick="toggleSort('gas-tab-pane', this)" oncontextmenu="toggleUnits(this)" style="cursor:pointer;">@translator.Translate(userLanguage, "Consumption")<wbr>@($"({consumptionUnit})")</th>
                     <th scope="col" class="text-truncate @(Model.UseKwh ? "" : "d-none")" style='display:none;' data-column="startsoc">@translator.Translate(userLanguage, "Start SoC")</th>
                     <th scope="col" class="text-truncate @(Model.UseKwh ? "" : "d-none")" style='display:none;' data-column="endsoc">@translator.Translate(userLanguage, "End SoC")</th>
-                    <th scope="col" class="text-truncate" data-column="fueleconomy" data-gas="fueleconomy" data-unit="@fuelEconomyUnit" onclick="toggleSort('gas-tab-pane', this)" oncontextmenu="toggleUnits(this)" style="cursor:pointer;">@($"{@translator.Translate(userLanguage, "Fuel Economy")}({fuelEconomyUnit})")</th>
+                    <th scope="col" class="text-truncate" data-column="fueleconomy" data-gas="fueleconomy" data-unit="@fuelEconomyUnit" onclick="toggleSort('gas-tab-pane', this)" oncontextmenu="toggleUnits(this)" style="cursor:pointer;">@translator.Translate(userLanguage, "Fuel Economy")<wbr>@($"({fuelEconomyUnit})")</th>
                     <th scope="col" data-column="cost" onclick="toggleSort('gas-tab-pane', this)" style="cursor:pointer;">@translator.Translate(userLanguage, "Cost")</th>
                     <th scope="col" data-column="unitcost" onclick="toggleSort('gas-tab-pane', this)" style="cursor:pointer;">@translator.Translate(userLanguage, "Unit Cost")</th>
                     <th scope="col" class="text-truncate" style='display:none;' data-column="fuelgrade">@translator.Translate(userLanguage, "Fuel Grade")</th>

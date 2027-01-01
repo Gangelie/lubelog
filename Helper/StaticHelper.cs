@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.Unicode;
 
 namespace CarCareTracker.Helper
@@ -125,6 +126,14 @@ namespace CarCareTracker.Helper
             }
         }
 
+        /// <summary>
+        /// Maximum number of characters of a short date in the current culture, used for the width of date columns.
+        /// </summary>
+        public static int GetShortDateLength()
+        {
+            //two digit days of every month and weekday, formats might contain names.
+            return Enumerable.Range(0, 12 * 7).Max(x => new DateTime(2026, x / 7 + 1, 22 + x % 7).ToShortDateString().Length);
+        }
         public static string TruncateStrings(string input, int maxLength = 25)
         {
             if (string.IsNullOrWhiteSpace(input))
@@ -557,7 +566,7 @@ namespace CarCareTracker.Helper
             }
         }
         //CSV Write Methods
-        public static void WriteGenericRecordExportModel(CsvWriter _csv, IEnumerable<GenericRecordExportModel> genericRecords)
+        public static void WriteGenericRecordExportModel(CsvWriter _csv, IEnumerable<GenericRecordExportModel> genericRecords, AdditionalCsvColumns? additionalColumns = null)
         {
             var extraHeaders = genericRecords.SelectMany(x => x.ExtraFields).Select(y => y.Name).Distinct();
             //write headers
@@ -571,7 +580,9 @@ namespace CarCareTracker.Helper
             {
                 _csv.WriteField($"extrafield_{extraHeader}");
             }
+            additionalColumns?.WriteHeaders(_csv);
             _csv.NextRecord();
+            int rowIndex = 0;
             foreach (GenericRecordExportModel genericRecord in genericRecords)
             {
                 _csv.WriteField(genericRecord.Date);
@@ -585,6 +596,7 @@ namespace CarCareTracker.Helper
                     var extraField = genericRecord.ExtraFields.Where(x => x.Name == extraHeader).FirstOrDefault();
                     _csv.WriteField(extraField != null ? extraField.Value : string.Empty);
                 }
+                additionalColumns?.WriteRow(_csv, rowIndex++);
                 _csv.NextRecord();
             }
         }
@@ -646,7 +658,7 @@ namespace CarCareTracker.Helper
                 _csv.NextRecord();
             }
         }
-        public static void WriteSupplyRecordExportModel(CsvWriter _csv, IEnumerable<SupplyRecordExportModel> genericRecords)
+        public static void WriteSupplyRecordExportModel(CsvWriter _csv, IEnumerable<SupplyRecordExportModel> genericRecords, AdditionalCsvColumns? additionalColumns = null)
         {
             var extraHeaders = genericRecords.SelectMany(x => x.ExtraFields).Select(y => y.Name).Distinct();
             //write headers
@@ -662,7 +674,9 @@ namespace CarCareTracker.Helper
             {
                 _csv.WriteField($"extrafield_{extraHeader}");
             }
+            additionalColumns?.WriteHeaders(_csv);
             _csv.NextRecord();
+            int rowIndex = 0;
             foreach (SupplyRecordExportModel genericRecord in genericRecords)
             {
                 _csv.WriteField(genericRecord.Date);
@@ -678,6 +692,7 @@ namespace CarCareTracker.Helper
                     var extraField = genericRecord.ExtraFields.Where(x => x.Name == extraHeader).FirstOrDefault();
                     _csv.WriteField(extraField != null ? extraField.Value : string.Empty);
                 }
+                additionalColumns?.WriteRow(_csv, rowIndex++);
                 _csv.NextRecord();
             }
         }
@@ -995,13 +1010,23 @@ namespace CarCareTracker.Helper
         }
         public static bool IsShopSupplyEndpoint(string endpoint)
         {
-            var shopSupplyEndpoints = new List<string> { "ImportToVehicleIdFromCsv", "GetSupplyRecordsByVehicleId", "ExportFromVehicleToCsv", "DuplicateRecordsToOtherVehicles", "PrintRecordStickers", "SupplyRecords", "AddSupplyRecord", "AddSupplyRecordJson" };
+            var shopSupplyEndpoints = new List<string> { "ImportToVehicleIdFromCsv", "GetSupplyRecordsByVehicleId", "ExportFromVehicleToCsv", "ExportPartsUsageToCsv", "DuplicateRecordsToOtherVehicles", "PrintRecordStickers", "SupplyRecords", "AddSupplyRecord", "AddSupplyRecordJson" };
             return shopSupplyEndpoints.Contains(endpoint);
         }
-        public static JsonSerializerOptions GetNoEncodingOption()
+        /// <summary>
+        /// Records as searchable text, without generated ids that would match random numbers.
+        /// </summary>
+        public static JsonSerializerOptions GetSearchOption()
         {
-            JsonSerializerOptions serializerOption = new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
-            return serializerOption;
+            var typeInfoResolver = new DefaultJsonTypeInfoResolver();
+            typeInfoResolver.Modifiers.Add(typeInfo =>
+            {
+                if (typeInfo.Type == typeof(SupplyUsageHistory))
+                {
+                    typeInfo.Properties.Remove(typeInfo.Properties.First(x => x.Name == nameof(SupplyUsageHistory.UsageId)));
+                }
+            });
+            return new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All), TypeInfoResolver = typeInfoResolver };
         }
         public static JsonSerializerOptions GetAPIDocumentationSerializerOption()
         {

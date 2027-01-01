@@ -1,0 +1,111 @@
+@using CarCareTracker.Helper
+@inject IConfigHelper config
+@inject ITranslationHelper translator
+@model SupplyHistory
+@{
+    var userConfig = config.GetUserConfig(User);
+    var userLanguage = userConfig.UserLanguage;
+    string T(string text) => translator.Translate(userLanguage, text);
+    string OrUnknown(string input) => string.IsNullOrWhiteSpace(input) ? "---" : input;
+    var purchaseDate = ViewData["PurchaseDate"] as string ?? string.Empty;
+    var isCalculated = Model.PurchaseBasis == PurchaseValueBasis.Calculated;
+    var calculatedBadge = isCalculated ? $" ({T("calculated")})" : string.Empty;
+    var facts = new List<(string Label, string Value)>
+    {
+        (T("Purchase Date"), OrUnknown(purchaseDate)),
+        (T("Original Quantity") + calculatedBadge, OrUnknown(PartsHelper.FormatDecimal(Model.OriginalQuantity))),
+        (T("Original Cost") + calculatedBadge, OrUnknown(Model.OriginalCost?.ToString("C2") ?? "")),
+        (T("Original Unit Cost") + calculatedBadge, OrUnknown(Model.OriginalUnitCost?.ToString("C2") ?? "")),
+        (T("Remaining Quantity"), PartsHelper.FormatDecimal(Model.RemainingQuantity)),
+        (T("Remaining Value"), Model.RemainingCost.ToString("C2")),
+        (T("Total Used Quantity"), PartsHelper.FormatDecimal(Model.UsedQuantity))
+    };
+}
+<div class="parts-section border rounded mt-3 p-2" id="supplyHistorySection">
+    <div class="fw-bold px-1 mb-2"><i class="bi bi-clock-history me-2"></i>@T("Usage History") <span class="badge bg-secondary ms-1">@Model.Usages.Count</span></div>
+    <div class="row row-cols-2 row-cols-md-4 g-2 px-1 mb-2">
+        @foreach (var fact in facts)
+        {
+            <div class="col">
+                <small class="text-body-secondary d-block">@fact.Label</small>
+                <span>@fact.Value</span>
+            </div>
+        }
+    </div>
+    @if (isCalculated)
+    {
+        <div class="text-body-secondary small px-1 mb-2">@T("Calculated values are the remaining stock plus all recorded usage. Manual changes to the stock are not recorded.")</div>
+    }
+    @if (Model.Usages.Any())
+    {
+        <div class="table-responsive">
+        <table class="table table-sm align-middle mb-2 small parts-table" id="supplyUsageTable">
+            <thead>
+                <tr>
+                    <th scope="col">@T("Date")</th>
+                    <th scope="col">@T("Vehicle")</th>
+                    <th scope="col">@T("Record")</th>
+                    <th scope="col" class="text-end">@T("Odometer")</th>
+                    <th scope="col" class="text-end">@T("Since installation")</th>
+                    <th scope="col" class="text-end">@T("Used Quantity")</th>
+                    <th scope="col" class="text-end">@T("Used Cost")</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (PartUsage usage in Model.Usages)
+                {
+                    <tr>
+                        <td data-label="@T("Date")" class="text-nowrap">@usage.UsageDate.ToShortDateString()</td>
+                        <td data-label="@T("Vehicle")">@usage.VehicleName</td>
+                        <td data-label="@T("Record")">
+                            <span>
+                                <small class="text-body-secondary d-block">@T(StaticHelper.GetImportModeName(usage.RecordType, false))@(usage.IsPlanned ? $" ({T("planned")})" : "")</small>
+                                <a href="@PartsHelper.GetRecordUrl(usage)">@OrUnknown(usage.RecordDescription)</a>
+                            </span>
+                        </td>
+                        <td data-label="@T("Odometer")" class="text-end">@(usage.Odometer?.ToString() ?? "---")</td>
+                        <td data-label="@T("Since installation")" class="text-end text-nowrap">@(usage.DistanceSinceInstallation == null ? "---" : $"{usage.DistanceSinceInstallation} {PartsHelper.GetDistanceUnit(usage.UseHours, userConfig.UseMPG)}")</td>
+                        <td data-label="@T("Used Quantity")" class="text-end">@PartsHelper.FormatDecimal(usage.Quantity)</td>
+                        <td data-label="@T("Used Cost")" class="text-end">@usage.Cost.ToString("C2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div>
+    }
+    else if (Model.UnresolvedQuantity == 0)
+    {
+        <div class="text-body-secondary small px-1">@T("This supply has not been used yet")</div>
+    }
+    @if (Model.UnresolvedQuantity > 0)
+    {
+        <div class="text-body-secondary small px-1" id="supplyUnresolvedUsage"><i class="bi bi-info-circle me-1"></i>@T("Used quantity without an available record"): @PartsHelper.FormatDecimal(Model.UnresolvedQuantity)</div>
+    }
+    @if (Model.Log.Any())
+    {
+        <details class="small px-1 mt-2">
+            <summary class="text-body-secondary">@PartsHelper.GetRequisitionHistoryLabel(T)</summary>
+            <table class="table table-sm mb-0 parts-table">
+                <thead>
+                    <tr>
+                        <th scope="col">@T("Date")</th>
+                        <th scope="col">@T("Description")</th>
+                        <th scope="col" class="text-end">@T("Used Quantity")</th>
+                        <th scope="col" class="text-end">@T("Used Cost")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (SupplyUsageHistory entry in Model.Log)
+                    {
+                        <tr>
+                            <td data-label="@T("Date")">@entry.Date.ToShortDateString()</td>
+                            <td data-label="@T("Description")">@OrUnknown(entry.Description)</td>
+                            <td data-label="@T("Used Quantity")" class="text-end">@PartsHelper.FormatDecimal(entry.Quantity)</td>
+                            <td data-label="@T("Used Cost")" class="text-end">@entry.Cost.ToString("C2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+    }
+</div>

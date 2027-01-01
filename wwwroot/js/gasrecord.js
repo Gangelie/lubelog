@@ -11,17 +11,8 @@
     });
 }
 function showEditGasRecordModal(gasRecordId, nocache) {
-    if (!nocache) {
-        var existingContent = $("#gasRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getGasRecordModelData().id;
-            if (existingId == gasRecordId && $('[data-changed=true]').length > 0) {
-                $('#gasRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('gasRecordModal', gasRecordId)) {
+        return;
     }
     $.get(`/Vehicle/GetGasRecordForEditById?gasRecordId=${gasRecordId}`, function (data) {
         if (data) {
@@ -30,6 +21,7 @@ function showEditGasRecordModal(gasRecordId, nocache) {
             //initiate datepicker
             initDatePicker($('#gasRecordDate'));
             initTagSelector($("#gasRecordTag"));
+            trackDialogChanges('gasRecordModal', gasRecordId);
             $('#gasRecordModal').modal('show');
             bindModalInputChanges('gasRecordModal');
             $('#gasRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -49,6 +41,7 @@ function deleteGasRecord(gasRecordId) {
         if (result.isConfirmed) {
             $.post(`/Vehicle/DeleteGasRecordById?gasRecordId=${gasRecordId}`, function (data) {
                 if (data.success) {
+                    discardDialogDraft('gasRecordModal');
                     hideAddGasRecordModal();
                     successToast("Gas Record deleted");
                     var vehicleId = GetVehicleId().vehicleId;
@@ -83,6 +76,7 @@ function saveGasRecordToVehicle(isEdit) {
     $.post('/Vehicle/SaveGasRecordToVehicleId', { gasRecord: formValues }, function (data) {
         if (data.success) {
             successToast(isEdit ? "Gas Record Updated" : "Gas Record Added.");
+            discardDialogDraft('gasRecordModal');
             hideAddGasRecordModal();
             saveScrollPosition();
             getVehicleGasRecords(formValues.vehicleId);
@@ -286,7 +280,7 @@ function convertGasConsumptionUnits(currentUnit, destinationUnit, save) {
                 break;
         }
     }
-    sender.text(senderLabel);
+    setUnitHeader(sender, senderLabel);
     $("[data-gas-type='consumption']").attr("data-label", senderLabel);
     updateMPGLabels();
 }
@@ -303,7 +297,7 @@ function convertFuelMileageUnits(currentUnit, destinationUnit, save) {
                         elem.innerText = globalFloatToString(convertedAmount.toFixed(2));
                     }
                 });
-                sender.text(sender.text().replace(sender.attr("data-unit"), "km/l"));
+                setUnitHeader(sender, sender.text().replace(sender.attr("data-unit"), "km/l"));
                 sender.attr("data-unit", "km/l");
                 $("[data-gas-type='fueleconomy']").attr('data-label', sender.text());
                 if (save) { setDebounce(saveUserGasTabPreferences); }
@@ -319,7 +313,7 @@ function convertFuelMileageUnits(currentUnit, destinationUnit, save) {
                         elem.innerText = globalFloatToString(convertedAmount.toFixed(2));
                     }
                 });
-                sender.text(sender.text().replace(sender.attr("data-unit"), "l/100km"));
+                setUnitHeader(sender, sender.text().replace(sender.attr("data-unit"), "l/100km"));
                 sender.attr("data-unit", "l/100km");
                 $("[data-gas-type='fueleconomy']").attr('data-label', sender.text());
                 if (save) { setDebounce(saveUserGasTabPreferences); }
@@ -382,6 +376,15 @@ function updateMPGLabels() {
     }
 }
 
+//headers wrap before the unit if there is not enough space.
+function setUnitHeader(header, label) {
+    let unitIndex = label.lastIndexOf('(');
+    if (unitIndex < 1) {
+        header.text(label);
+        return;
+    }
+    header.text(label.slice(0, unitIndex)).append(document.createElement('wbr'), document.createTextNode(label.slice(unitIndex)));
+}
 function toggleUnits(sender) {
     event.preventDefault();
     //check which column to convert.
@@ -512,6 +515,7 @@ function saveMultipleGasRecordsToVehicle() {
     $.post('/Vehicle/SaveMultipleGasRecords', { editModel: formValues }, function (data) {
         if (data.success) {
             successToast("Gas Records Updated");
+            discardDialogDraft('gasRecordModal');
             hideAddGasRecordModal();
             saveScrollPosition();
             getVehicleGasRecords(GetVehicleId().vehicleId);

@@ -10,17 +10,8 @@
     });
 }
 function showEditCollisionRecordModal(collisionRecordId, nocache) {
-    if (!nocache) {
-        var existingContent = $("#collisionRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getCollisionRecordModelData().id;
-            if (existingId == collisionRecordId && $('[data-changed=true]').length > 0) {
-                $('#collisionRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('collisionRecordModal', collisionRecordId)) {
+        return;
     }
     $.get(`/Vehicle/GetCollisionRecordForEditById?collisionRecordId=${collisionRecordId}`, function (data) {
         if (data) {
@@ -28,6 +19,7 @@ function showEditCollisionRecordModal(collisionRecordId, nocache) {
             //initiate datepicker
             initDatePicker($('#collisionRecordDate'));
             initTagSelector($("#collisionRecordTag"));
+            trackDialogChanges('collisionRecordModal', collisionRecordId);
             $('#collisionRecordModal').modal('show');
             bindModalInputChanges('collisionRecordModal');
             $('#collisionRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -47,6 +39,7 @@ function deleteCollisionRecord(collisionRecordId) {
         if (result.isConfirmed) {
             $.post(`/Vehicle/DeleteCollisionRecordById?collisionRecordId=${collisionRecordId}`, function (data) {
                 if (data.success) {
+                    discardDialogDraft('collisionRecordModal');
                     hideAddCollisionRecordModal();
                     successToast("Repair Record Deleted");
                     var vehicleId = GetVehicleId().vehicleId;
@@ -73,6 +66,7 @@ function saveCollisionRecordToVehicle(isEdit) {
     $.post('/Vehicle/SaveCollisionRecordToVehicleId', { collisionRecord: formValues }, function (data) {
         if (data.success) {
             successToast(isEdit ? "Repair Record Updated" : "Repair Record Added.");
+            discardDialogDraft('collisionRecordModal');
             hideAddCollisionRecordModal();
             saveScrollPosition();
             getVehicleCollisionRecords(formValues.vehicleId);

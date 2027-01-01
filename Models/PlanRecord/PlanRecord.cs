@@ -1,6 +1,6 @@
 ﻿namespace CarCareTracker.Models
 {
-    public class PlanRecord
+    public class PlanRecord : IInventoryRecord
     {
         public int Id { get; set; }
         public int VehicleId { get; set; }

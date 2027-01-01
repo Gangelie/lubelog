@@ -137,7 +137,11 @@ namespace CarCareTracker.Controllers
                     Files = input.Files,
                     Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList()
                 };
-                _serviceRecordDataAccess.SaveServiceRecordToVehicle(serviceRecord);
+                if (!_serviceRecordDataAccess.SaveServiceRecordToVehicle(serviceRecord))
+                {
+                    Response.StatusCode = 500;
+                    return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                }
                 if (_config.GetUserConfig(User).EnableAutoOdometerInsert)
                 {
                     var odometerRecord = new OdometerRecord()
@@ -162,6 +166,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/servicerecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteServiceRecord(int id)
         {
             var existingRecord = _serviceRecordDataAccess.GetServiceRecordById(id);
@@ -176,26 +181,24 @@ namespace CarCareTracker.Controllers
                 Response.StatusCode = 403;
                 return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
-            }
-            var result = _serviceRecordDataAccess.DeleteServiceRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<ServiceRecord>(GetUserID(), existingRecord.Id, existingRecord.Description), "Service Record Deleted");
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(existingRecord, "servicerecord.delete.api", User.Identity?.Name ?? string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, "Service Record Deleted"));
+            return Json(response);
         }
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/servicerecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateServiceRecordJson([FromBody] GenericRecordExportModel input) => UpdateServiceRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/servicerecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateServiceRecord(GenericRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||
@@ -235,7 +238,11 @@ namespace CarCareTracker.Controllers
                     existingRecord.Files = input.Files;
                     existingRecord.ExtraFields = input.ExtraFields;
                     existingRecord.Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList();
-                    _serviceRecordDataAccess.SaveServiceRecordToVehicle(existingRecord);
+                    if (!_serviceRecordDataAccess.SaveServiceRecordToVehicle(existingRecord))
+                    {
+                        Response.StatusCode = 500;
+                        return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                    }
                     _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(existingRecord, "servicerecord.update.api", User.Identity?.Name ?? string.Empty));
                 }
                 else

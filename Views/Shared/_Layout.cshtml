@@ -28,7 +28,7 @@
         shortDatePattern = shortDatePattern.Replace("m", "mm");
     }
 }
-<html lang="en" data-bs-theme="@(useDarkMode ? "dark" : "light")">
+<html lang="en" data-bs-theme="@(useDarkMode ? "dark" : "light")" style="--date-chars:@StaticHelper.GetShortDateLength();">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

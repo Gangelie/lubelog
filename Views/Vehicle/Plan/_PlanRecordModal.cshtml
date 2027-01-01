@@ -4,6 +4,8 @@
 @model PlanRecordInput
 @{
     var isNew = Model.Id == 0;
+    //parts of completed plans belong to the record created from them.
+    var isCompleted = !isNew && Model.Progress == PlanProgress.Done && Model.RequisitionHistory.Any();
     var userConfig = config.GetUserConfig(User);
     var userLanguage = userConfig.UserLanguage;
 }
@@ -29,7 +31,10 @@
                     }
                     <label for="planRecordCost">@translator.Translate(userLanguage, "Cost")</label>
                     <input type="text" inputmode="decimal" onkeydown="interceptDecimalKeys(event)" onkeyup="fixDecimalInput(this, 2)" id="planRecordCost" class="form-control" placeholder="@translator.Translate(userLanguage, "Cost of the Plan")" value="@Model.Cost">
-                    @await Html.PartialAsync("Supply/_SupplyStore", new SupplyStore { Tab = "PlanRecord", AdditionalSupplies = Model.RequisitionHistory.Any() })
+                    @if (!isCompleted)
+                    {
+                        @await Html.PartialAsync("Supply/_SupplyStore", new SupplyStore { Tab = "PlanRecord", AdditionalSupplies = Model.RequisitionHistory.Any() })
+                    }
                     <label for="planRecordType">@translator.Translate(userLanguage, "Type")</label>
                     <select class="form-select" id="planRecordType">
                         <!option value="ServiceRecord" @(Model.ImportMode == ImportMode.ServiceRecord || isNew ? "selected" : "")>@translator.Translate(userLanguage, "Service")</!option>
@@ -43,10 +48,14 @@
                         <!option value="Low" @(Model.Priority == PlanPriority.Low ? "selected" : "")>@translator.Translate(userLanguage, "Low")</!option>
                     </select>
                     <label for="planRecordProgress">@translator.Translate(userLanguage, "Current Stage")</label>
-                    <select class="form-select" id="planRecordProgress">
+                    <select class="form-select" id="planRecordProgress" @(isCompleted ? "disabled" : "")>
                         <!option value = "Backlog" @(Model.Progress == PlanProgress.Backlog || isNew ? "selected" : "")>@translator.Translate(userLanguage, "Planned")</!option>
                         <!option value="InProgress" @(Model.Progress == PlanProgress.InProgress ? "selected" : "")>@translator.Translate(userLanguage, "Doing")</!option>
                         <!option value = "Testing" @(Model.Progress == PlanProgress.Testing ? "selected" : "")>@translator.Translate(userLanguage, "Testing")</!option>
+                        @if (isCompleted)
+                        {
+                            <!option value="Done" selected>@translator.Translate(userLanguage, "Done")</!option>
+                        }
                     </select>
                     @await Html.PartialAsync("_ExtraField", Model.ExtraFields)
                     @if (!isNew)
@@ -95,7 +104,7 @@
         <button type="button" class="btn btn-primary" onclick="savePlanRecordToVehicle(true)">@translator.Translate(userLanguage, "Edit Plan Record")</button>
     }
 </div>
-@await Html.PartialAsync("Supply/_SupplyRequisitionHistory", new SupplyRequisitionHistory { RequisitionHistory = Model.RequisitionHistory, CostInputId = "planRecordCost" })
+@await Html.PartialAsync("Supply/_SupplyRequisitionHistory", new SupplyRequisitionHistory { RequisitionHistory = Model.RequisitionHistory, CostInputId = "planRecordCost", ReadOnly = isCompleted })
 <script>
     var selectedSupplies = [];
     var recurringReminderRecordId = [];

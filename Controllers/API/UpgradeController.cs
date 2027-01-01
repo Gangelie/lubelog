@@ -137,7 +137,11 @@ namespace CarCareTracker.Controllers
                     Files = input.Files,
                     Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList()
                 };
-                _upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(upgradeRecord);
+                if (!_upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(upgradeRecord))
+                {
+                    Response.StatusCode = 500;
+                    return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                }
                 if (_config.GetUserConfig(User).EnableAutoOdometerInsert)
                 {
                     var odometerRecord = new OdometerRecord()
@@ -162,6 +166,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/upgraderecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteUpgradeRecord(int id)
         {
             var existingRecord = _upgradeRecordDataAccess.GetUpgradeRecordById(id);
@@ -176,26 +181,24 @@ namespace CarCareTracker.Controllers
                 Response.StatusCode = 403;
                 return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
             }
-            //restore any requisitioned supplies.
-            if (existingRecord.RequisitionHistory.Any())
-            {
-                _vehicleLogic.RestoreSupplyRecordsByUsage(existingRecord.RequisitionHistory, existingRecord.Description);
-            }
-            var result = _upgradeRecordDataAccess.DeleteUpgradeRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<UpgradeRecord>(GetUserID(), existingRecord.Id, existingRecord.Description), "Upgrade Record Deleted");
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(existingRecord, "upgraderecord.delete.api", User.Identity?.Name ?? string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, "Upgrade Record Deleted"));
+            return Json(response);
         }
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/upgraderecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateUpgradeRecordJson([FromBody] GenericRecordExportModel input) => UpdateUpgradeRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/upgraderecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateUpgradeRecord(GenericRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||
@@ -235,7 +238,11 @@ namespace CarCareTracker.Controllers
                     existingRecord.ExtraFields = input.ExtraFields;
                     existingRecord.Files = input.Files;
                     existingRecord.Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList();
-                    _upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(existingRecord);
+                    if (!_upgradeRecordDataAccess.SaveUpgradeRecordToVehicle(existingRecord))
+                    {
+                        Response.StatusCode = 500;
+                        return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                    }
                     _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGenericRecord(existingRecord, "upgraderecord.update.api", User.Identity?.Name ?? string.Empty));
                 }
                 else

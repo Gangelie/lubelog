@@ -192,7 +192,11 @@ namespace CarCareTracker.Controllers
                     Files = input.Files,
                     Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList()
                 };
-                _gasRecordDataAccess.SaveGasRecordToVehicle(gasRecord);
+                if (!_gasRecordDataAccess.SaveGasRecordToVehicle(gasRecord))
+                {
+                    Response.StatusCode = 500;
+                    return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                }
                 if (_config.GetUserConfig(User).EnableAutoOdometerInsert)
                 {
                     var odometerRecord = new OdometerRecord()
@@ -217,6 +221,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/gasrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteGasRecord(int id)
         {
             var existingRecord = _gasRecordDataAccess.GetGasRecordById(id);
@@ -231,21 +236,24 @@ namespace CarCareTracker.Controllers
                 Response.StatusCode = 403;
                 return Json(OperationResponse.Failed("Access Denied, you don't have access to this vehicle."));
             }
-            var result = _gasRecordDataAccess.DeleteGasRecordById(existingRecord.Id);
-            if (result)
+            //returns all parts to the inventory.
+            var response = GetInventoryResponse(_inventoryLogic.DeleteRecord<GasRecord>(GetUserID(), existingRecord.Id, $"Fuel Record {existingRecord.Date.ToShortDateString()}"), "Gas Record Deleted");
+            if (response.Success)
             {
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGasRecord(existingRecord, "gasrecord.delete.api", User.Identity?.Name ?? string.Empty));
             }
-            return Json(OperationResponse.Conditional(result, "Gas Record Deleted"));
+            return Json(response);
         }
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/gasrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateGasRecordJson([FromBody] GasRecordExportModel input) => UpdateGasRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/gasrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateGasRecord(GasRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||
@@ -305,7 +313,11 @@ namespace CarCareTracker.Controllers
                     existingRecord.ExtraFields = input.ExtraFields;
                     existingRecord.Files = input.Files;
                     existingRecord.Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList();
-                    _gasRecordDataAccess.SaveGasRecordToVehicle(existingRecord);
+                    if (!_gasRecordDataAccess.SaveGasRecordToVehicle(existingRecord))
+                    {
+                        Response.StatusCode = 500;
+                        return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                    }
                     _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromGasRecord(existingRecord, "gasrecord.update.api", User.Identity?.Name ?? string.Empty));
                 }
                 else

@@ -26,59 +26,10 @@ namespace CarCareTracker.Controllers
             }
             return result;
         }
-        private List<UploadedFiles> GetSuppliesAttachments(List<SupplyUsage> supplyUsage)
+        private OperationResponse GetInventoryResponse(string error)
         {
-            List<UploadedFiles> results = new List<UploadedFiles>();
-            foreach (SupplyUsage supply in supplyUsage)
-            {
-                var result = _supplyRecordDataAccess.GetSupplyRecordById(supply.SupplyId);
-                results.AddRange(result.Files);
-            }
-            return results;
+            return error == string.Empty ? OperationResponse.Succeed() : OperationResponse.Failed(_translator.Translate(_config.GetUserConfig(User).UserLanguage, error));
         }
-        private List<SupplyUsageHistory> RequisitionSupplyRecordsByUsage(List<SupplyUsage> supplyUsage, DateTime dateRequisitioned, string usageDescription)
-        {
-            List<SupplyUsageHistory> results = new List<SupplyUsageHistory>();
-            foreach (SupplyUsage supply in supplyUsage)
-            {
-                //get supply record.
-                var result = _supplyRecordDataAccess.GetSupplyRecordById(supply.SupplyId);
-                //security check
-                if (result.VehicleId != default && !_userLogic.UserCanEditVehicle(GetUserID(), result.VehicleId, HouseholdPermission.Edit))
-                {
-                    return results;
-                }
-                var unitCost = (result.Quantity != 0) ? result.Cost / result.Quantity : 0;
-                //deduct quantity used.
-                result.Quantity -= supply.Quantity;
-                //deduct cost.
-                result.Cost -= (supply.Quantity * unitCost);
-                //check decimal places to ensure that it always has a max of 3 decimal places.
-                var roundedDecimal = decimal.Round(result.Cost, 3);
-                if (roundedDecimal != result.Cost)
-                {
-                    //Too many decimals
-                    result.Cost = roundedDecimal;
-                }
-                //create new requisitionrrecord
-                var requisitionRecord = new SupplyUsageHistory
-                {
-                    Id = supply.SupplyId,
-                    Date = dateRequisitioned,
-                    Description = usageDescription,
-                    Quantity = supply.Quantity,
-                    Cost = (supply.Quantity * unitCost)
-                };
-                result.RequisitionHistory.Add(requisitionRecord);
-                //save
-                _supplyRecordDataAccess.SaveSupplyRecordToVehicle(result);
-                requisitionRecord.Description = result.Description; //change the name of the description for plan/service/repair/upgrade records
-                requisitionRecord.PartNumber = result.PartNumber; //populate part number if not displayed in supplies modal.
-                results.Add(requisitionRecord);
-            }
-            return results;
-        }
-        
         [TypeFilter(typeof(CollaboratorFilter))]
         [HttpGet]
         public IActionResult GetSupplyRecordsByVehicleId(int vehicleId)
@@ -93,6 +44,7 @@ namespace CarCareTracker.Controllers
             {
                 result = result.OrderBy(x => x.Date).ToList();
             }
+            ViewData["SupplyHistories"] = GetSupplyHistories(result, GetPartUsages(vehicleId));
             return PartialView("Supply/_SupplyRecords", result);
         }
         [HttpGet]
@@ -152,6 +104,7 @@ namespace CarCareTracker.Controllers
             return PartialView("Supply/_SupplyUsage", viewModel);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult SaveSupplyRecordToVehicleId(SupplyRecordInput supplyRecord)
         {
             if (supplyRecord.VehicleId != default)
@@ -165,6 +118,21 @@ namespace CarCareTracker.Controllers
             else if (!_config.GetServerEnableShopSupplies())
             {
                 return Json(OperationResponse.Failed("Access Denied"));
+            }
+            //requisition history is immutable when edited through the supply, always retain what is stored.
+            supplyRecord.RequisitionHistory = new List<SupplyUsageHistory>();
+            if (supplyRecord.Id != default)
+            {
+                var existingRecord = _supplyRecordDataAccess.GetSupplyRecordById(supplyRecord.Id);
+                if (existingRecord != null && existingRecord.Id != default)
+                {
+                    bool canEditExisting = existingRecord.VehicleId != default ? _userLogic.UserCanEditVehicle(GetUserID(), existingRecord.VehicleId, HouseholdPermission.Edit) : _config.GetServerEnableShopSupplies();
+                    if (!canEditExisting)
+                    {
+                        return Json(OperationResponse.Failed("Access Denied"));
+                    }
+                    supplyRecord.RequisitionHistory = existingRecord.RequisitionHistory;
+                }
             }
             //move files from temp.
             supplyRecord.Files = supplyRecord.Files.Select(x => { return new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }; }).ToList();
@@ -196,11 +164,8 @@ namespace CarCareTracker.Controllers
             {
                 return Forbid();
             }
-            if (result.RequisitionHistory.Any())
-            {
-                //requisition history when viewed through the supply is always immutable.
-                result.RequisitionHistory = result.RequisitionHistory.Select(x => new SupplyUsageHistory { Id = default, Cost = x.Cost, Description = x.Description, Date = x.Date, PartNumber = x.PartNumber, Quantity = x.Quantity }).ToList();
-            }
+            //requisition history when viewed through the supply is always immutable and only displayed.
+            ViewData["SupplyHistory"] = GetSupplyHistories(new List<SupplyRecord> { result }, GetPartUsages(result.VehicleId))[result.Id];
             //convert to Input object.
             var convertedResult = new SupplyRecordInput
             {
@@ -215,7 +180,6 @@ namespace CarCareTracker.Controllers
                 VehicleId = result.VehicleId,
                 Files = result.Files,
                 Tags = result.Tags,
-                RequisitionHistory = result.RequisitionHistory,
                 ExtraFields = StaticHelper.AddExtraFields(result.ExtraFields, _extraFieldDataAccess.GetExtraFieldsById((int)ImportMode.SupplyRecord).ExtraFields)
             };
             return PartialView("Supply/_SupplyRecordModal", convertedResult);
@@ -243,6 +207,7 @@ namespace CarCareTracker.Controllers
             return OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage);
         }
         [HttpPost]
+        [InventoryLockFilter]
         public IActionResult DeleteSupplyRecordById(int supplyRecordId)
         {
             var result = DeleteSupplyRecordWithChecks(supplyRecordId);

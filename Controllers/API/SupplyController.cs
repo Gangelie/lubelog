@@ -173,7 +173,11 @@ namespace CarCareTracker.Controllers
                     Files = input.Files,
                     Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList()
                 };
-                _supplyRecordDataAccess.SaveSupplyRecordToVehicle(supplyRecord);
+                if (!_supplyRecordDataAccess.SaveSupplyRecordToVehicle(supplyRecord))
+                {
+                    Response.StatusCode = 500;
+                    return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                }
                 _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromSupplyRecord(supplyRecord, "supplyrecord.add.api", User.Identity?.Name ?? string.Empty));
                 return Json(OperationResponse.Succeed("Supply Record Added", new { recordId = supplyRecord.Id }));
             }
@@ -186,6 +190,7 @@ namespace CarCareTracker.Controllers
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Delete })]
         [HttpDelete]
         [Route("/api/vehicle/supplyrecords/delete")]
+        [InventoryLockFilter]
         public IActionResult DeleteSupplyRecord(int id)
         {
             var existingRecord = _supplyRecordDataAccess.GetSupplyRecordById(id);
@@ -221,10 +226,12 @@ namespace CarCareTracker.Controllers
         [HttpPut]
         [Route("/api/vehicle/supplyrecords/update")]
         [Consumes("application/json")]
+        [InventoryLockFilter]
         public IActionResult UpdateSupplyRecordJson([FromBody] SupplyRecordExportModel input) => UpdateSupplyRecord(input);
         [TypeFilter(typeof(APIKeyFilter), Arguments = new object[] { HouseholdPermission.Edit })]
         [HttpPut]
         [Route("/api/vehicle/supplyrecords/update")]
+        [InventoryLockFilter]
         public IActionResult UpdateSupplyRecord(SupplyRecordExportModel input)
         {
             if (string.IsNullOrWhiteSpace(input.Id) ||
@@ -275,7 +282,11 @@ namespace CarCareTracker.Controllers
                     existingRecord.ExtraFields = input.ExtraFields;
                     existingRecord.Files = input.Files;
                     existingRecord.Tags = string.IsNullOrWhiteSpace(input.Tags) ? new List<string>() : input.Tags.Split(' ').Distinct().ToList();
-                    _supplyRecordDataAccess.SaveSupplyRecordToVehicle(existingRecord);
+                    if (!_supplyRecordDataAccess.SaveSupplyRecordToVehicle(existingRecord))
+                    {
+                        Response.StatusCode = 500;
+                        return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+                    }
                     _eventLogic.PublishEvent(GetUserID(), WebHookPayload.FromSupplyRecord(existingRecord, "supplyrecord.update.api", User.Identity?.Name ?? string.Empty));
                 }
                 else

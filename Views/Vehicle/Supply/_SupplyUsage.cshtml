@@ -29,7 +29,7 @@
                     @foreach(SupplyRecord supplyRecord in Model.Supplies)
                     {
                         var supplyUsage = Model.Usage.Where(x => x.SupplyId == supplyRecord.Id).SingleOrDefault();
-                        <div class="d-flex align-items-center p-2 border rounded mb-2 supply-store-row" data-tags='@string.Join(" ", supplyRecord.Tags)'>
+                        <div class="d-flex align-items-center p-2 border rounded mb-2 supply-store-row" data-tags='@string.Join(" ", supplyRecord.Tags)' data-part-number="@supplyRecord.PartNumber" data-part-description="@supplyRecord.Description" data-part-supplier="@supplyRecord.PartSupplier" data-unit-cost="@PartsHelper.FormatDecimal(supplyRecord.Quantity > 0 ? supplyRecord.Cost / supplyRecord.Quantity : 0)">
                             <div class="ps-2 pe-2 supplycheckedinput">
                                 <input class="form-check-input" type="checkbox" onchange="toggleQuantityFieldDisabled(this)" value="@supplyRecord.Id" @(supplyUsage == default ? "" : "checked")>
                             </div>
@@ -113,20 +113,17 @@
         let textField = $(elem).closest('.supply-store-row').find('.supplyquantity')[0];
         return $(textField);
     }
-    function getPriceFieldFromCheckBox(elem) {
-        let textField = $(elem).closest('.supply-store-row').find('.supplyprice')[0];
-        return $(textField);
-    }
     function getSuppliesAndQuantity() {
         let totalSum = 0;
         let hasError = false;
+        let details = [];
         let selectedSupplies = $(".supply-store-row :checked").map(function () {
             let textField = getTextFieldFromCheckBox(this);
             let inStock = getInStockFieldFromCheckBox(this);
-            let priceField = getPriceFieldFromCheckBox(this);
+            let supplyRow = $(this).closest('.supply-store-row');
             let requestedQuantity = globalParseFloat(textField.val());
             let inStockQuantity = globalParseFloat(inStock.text());
-            let unitPrice = globalParseFloat(priceField.text());
+            let unitPrice = globalParseFloat(supplyRow.attr('data-unit-cost'));
             //validation
             if (isNaN(requestedQuantity) || requestedQuantity > inStockQuantity || requestedQuantity <= 0) {
                 textField.addClass("is-invalid");
@@ -137,11 +134,21 @@
             //calculate sum.
             let sum = requestedQuantity * unitPrice;
             totalSum += sum;
+            details.push({
+                supplyId: this.value,
+                partNumber: supplyRow.attr('data-part-number'),
+                description: supplyRow.attr('data-part-description'),
+                partSupplier: supplyRow.attr('data-part-supplier'),
+                quantity: textField.val(),
+                unitCost: unitPrice,
+                cost: sum
+            });
             return {
                 supplyId: this.value,
                 quantity: textField.val()
             };
         });
+        let totalCost = totalSum;
         if (isNaN(totalSum) || hasError) {
             $("#supplySumLabel").text(`Total: 0.00`);
         } else {
@@ -153,11 +160,15 @@
         if (!hasError) {
             return {
                 totalSum: globalFloatToString(totalSum),
+                totalCost: totalCost,
+                details: details,
                 selectedSupplies: selectedSupplies.toArray()
             };
         } else {
             return {
                 totalSum: 0,
+                totalCost: 0,
+                details: [],
                 selectedSupplies: []
             }
         }
