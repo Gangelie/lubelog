@@ -45,8 +45,21 @@ html {
 }
 
 /* Fuel table rows remain flex containers for saved column ordering. */
+/* ch depends on the font of the element, bold header cells would be wider than the cells below them.
+   A registered length is resolved once by the table and inherited as an absolute value. */
+@property --gas-ch {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
 .gas-record-table {
+    --gas-ch: 1ch;
+    font-weight: bold; /* measured with the font of the headers, they need more space than the cells */
     min-width: max-content;
+}
+
+.gas-record-table td {
+    font-weight: normal;
 }
 
 .gas-record-table :is(thead, tbody) tr.d-flex {
@@ -54,24 +67,24 @@ html {
 }
 
 .gas-record-table :is(th, td)[data-column] {
-    flex: 0 0 var(--gas-column-width, calc(14ch + 1rem));
-    width: var(--gas-column-width, calc(14ch + 1rem));
-    min-width: var(--gas-column-width, calc(14ch + 1rem));
+    flex: 0 0 var(--gas-column-width, calc(14 * var(--gas-ch) + 1rem));
+    width: var(--gas-column-width, calc(14 * var(--gas-ch) + 1rem));
+    min-width: var(--gas-column-width, calc(14 * var(--gas-ch) + 1rem));
 }
 
-.gas-record-table [data-column="daterefueled"] { --gas-column-width: calc(12ch + 1rem); }
-.gas-record-table [data-column="odometer"] { --gas-column-width: calc(11ch + 1rem); }
-.gas-record-table [data-column="delta"] { --gas-column-width: calc(8ch + 1rem); }
-.gas-record-table [data-column="consumption"] { --gas-column-width: calc(13ch + 1rem); }
+.gas-record-table [data-column="daterefueled"] { --gas-column-width: calc(12 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="odometer"] { --gas-column-width: calc(11 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="delta"] { --gas-column-width: calc(8 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="consumption"] { --gas-column-width: calc(13 * var(--gas-ch) + 1rem); }
 .gas-record-table [data-column="startsoc"],
-.gas-record-table [data-column="endsoc"] { --gas-column-width: calc(9ch + 1rem); }
-.gas-record-table [data-column="fueleconomy"] { --gas-column-width: calc(10ch + 1rem); }
-.gas-record-table [data-column="cost"] { --gas-column-width: calc(var(--gas-cost-width) + 1rem); }
-.gas-record-table [data-column="unitcost"] { --gas-column-width: calc(var(--gas-unit-cost-width) + 1rem); }
-.gas-record-table [data-column="fuelgrade"] { --gas-column-width: calc(17ch + 1rem); }
-.gas-record-table [data-column="tireseason"] { --gas-column-width: calc(12ch + 1rem); }
-.gas-record-table [data-column="attachments"] { --gas-column-width: calc(12ch + 1rem); }
-.gas-record-table [data-column="notes"] { --gas-column-width: calc(22ch + 1rem); }
+.gas-record-table [data-column="endsoc"] { --gas-column-width: calc(9 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="fueleconomy"] { --gas-column-width: calc(10 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="cost"] { --gas-column-width: calc(var(--gas-cost-chars) * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="unitcost"] { --gas-column-width: calc(var(--gas-unit-cost-chars) * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="fuelgrade"] { --gas-column-width: calc(17 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="tireseason"] { --gas-column-width: calc(12 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="attachments"] { --gas-column-width: calc(12 * var(--gas-ch) + 1rem); }
+.gas-record-table [data-column="notes"] { --gas-column-width: calc(22 * var(--gas-ch) + 1rem); }
 
 .gas-record-table :is(th, td)[data-column="cost"],
 .gas-record-table :is(th, td)[data-column="unitcost"] {

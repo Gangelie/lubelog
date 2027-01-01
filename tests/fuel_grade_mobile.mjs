@@ -517,12 +517,13 @@ try {
   });
   await command('Page.navigate', { url: `${base}/Home` });
   const addedNotes = await evaluate(`(async () => {
-    for (let i = 0; i < 100 && typeof showAddVehicleModal !== 'function'; i++) {
+    // Bootstrap registers its jQuery plugins after the document is loaded, garage.js is available earlier.
+    for (let i = 0; i < 100 && (typeof showAddVehicleModal !== 'function' || document.readyState !== 'complete'); i++) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     if (typeof showAddVehicleModal !== 'function') throw new Error('Garage did not load');
     showAddVehicleModal();
-    for (let i = 0; i < 100 && !document.querySelector('#addVehicleModal.show #inputVehicleNotes'); i++) {
+    for (let i = 0; i < 250 && !document.querySelector('#addVehicleModal.show #inputVehicleNotes'); i++) {
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     const field = document.querySelector('#addVehicleModal #inputVehicleNotes');
