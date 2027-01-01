@@ -41,6 +41,7 @@ namespace CarCareTracker.Controllers
         private readonly IUserLogic _userLogic;
         private readonly IOdometerLogic _odometerLogic;
         private readonly IVehicleLogic _vehicleLogic;
+        private readonly IPartsUsageLogic _partsUsageLogic;
         private readonly IEventLogic _eventLogic;
         private readonly IExtraFieldDataAccess _extraFieldDataAccess;
         private readonly IConfiguration _configuration;
@@ -68,6 +69,7 @@ namespace CarCareTracker.Controllers
             IUserLogic userLogic,
             IOdometerLogic odometerLogic,
             IVehicleLogic vehicleLogic,
+            IPartsUsageLogic partsUsageLogic,
             IEventLogic eventLogic,
             IWebHostEnvironment webEnv,
             IConfigHelper config,
@@ -102,6 +104,7 @@ namespace CarCareTracker.Controllers
             _userLogic = userLogic;
             _odometerLogic = odometerLogic;
             _vehicleLogic = vehicleLogic;
+            _partsUsageLogic = partsUsageLogic;
             _eventLogic = eventLogic;
             _webEnv = webEnv;
             _config = config; 

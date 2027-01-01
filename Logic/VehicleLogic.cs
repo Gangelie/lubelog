@@ -487,7 +487,7 @@ namespace CarCareTracker.Logic
                         {
                             Id = supply.Id,
                             Date = DateTime.Now.Date,
-                            Description = $"Restored from {usageDescription}",
+                            Description = $"{PartsHelper.RestoredPrefix}{usageDescription}",
                             Quantity = supply.Quantity,
                             Cost = supply.Cost
                         };
