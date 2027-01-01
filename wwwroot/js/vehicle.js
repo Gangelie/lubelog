@@ -47,6 +47,7 @@
         $(`.lubelogger-tab #${e.target.id}`).addClass('active');
         $(`.lubelogger-mobile-nav #${e.target.id}`).addClass('active');
         if (e.relatedTarget != null) {
+            storeDialogDrafts(); //keep unsaved changes of dialogs in the previous tab
             switch (e.relatedTarget.id) { //clear out previous tabs with grids in them to help with performance
                 case "servicerecord-tab":
                     $("#servicerecord-tab-pane").html("");

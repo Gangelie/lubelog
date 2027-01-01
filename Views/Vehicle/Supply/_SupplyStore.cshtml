@@ -51,11 +51,8 @@
         applySupplySelection();
         hideSuppliesModal();
     }
-    function deselectSupply(supplyId) {
-        $(`.supply-store-row input[type=checkbox][value='${supplyId}']`).prop('checked', false).trigger('change');
-        applySupplySelection();
-    }
     function hideParentModal(){
+        supplySelectionActive = true;
         var caller = GetCaller().tab;
         switch (caller) {
             case "ServiceRecord":
@@ -77,6 +74,7 @@
         }
     }
     function showParentModal() {
+        supplySelectionActive = false;
         var caller = GetCaller().tab;
         switch (caller) {
             case "ServiceRecord":
@@ -114,10 +112,7 @@
                     hideParentModal();
                     $("#inputSuppliesModalContent").html(data);
                     $('#inputSuppliesModal').modal('show');
-                    recalculateTotal();
-                    if (copySuppliesAttachments) {
-                        $('#inputCopySuppliesAttachments').attr('checked', true);
-                    }
+                    restoreSupplySelection();
                 }
             });
         } else {
@@ -127,6 +122,7 @@
                     hideParentModal();
                     $("#inputSuppliesModalContent").html(data);
                     $('#inputSuppliesModal').modal('show');
+                    restoreSupplySelection();
                 }
             });
         }

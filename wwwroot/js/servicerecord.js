@@ -10,17 +10,8 @@
     });
 }
 function showEditServiceRecordModal(serviceRecordId, nocache) {
-    if (!nocache) {
-        var existingContent = $("#serviceRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getServiceRecordModelData().id;
-            if (existingId == serviceRecordId && $('[data-changed=true]').length > 0) {
-                $('#serviceRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('serviceRecordModal', serviceRecordId)) {
+        return;
     }
     $.get(`/Vehicle/GetServiceRecordForEditById?serviceRecordId=${serviceRecordId}`, function (data) {
         if (data) {
@@ -28,6 +19,7 @@ function showEditServiceRecordModal(serviceRecordId, nocache) {
             //initiate datepicker
             initDatePicker($('#serviceRecordDate'));
             initTagSelector($("#serviceRecordTag"));
+            trackDialogChanges('serviceRecordModal', serviceRecordId);
             $('#serviceRecordModal').modal('show');
             bindModalInputChanges('serviceRecordModal');
             $('#serviceRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -47,6 +39,7 @@ function deleteServiceRecord(serviceRecordId) {
         if (result.isConfirmed) {
             $.post(`/Vehicle/DeleteServiceRecordById?serviceRecordId=${serviceRecordId}`, function (data) {
                 if (data.success) {
+                    discardDialogDraft('serviceRecordModal');
                     hideAddServiceRecordModal();
                     successToast("Service Record Deleted");
                     var vehicleId = GetVehicleId().vehicleId;
@@ -73,6 +66,7 @@ function saveServiceRecordToVehicle(isEdit) {
     $.post('/Vehicle/SaveServiceRecordToVehicleId', { serviceRecord: formValues }, function (data) {
         if (data.success) {
             successToast(isEdit ? "Service Record Updated" : "Service Record Added.");
+            discardDialogDraft('serviceRecordModal');
             hideAddServiceRecordModal();
             saveScrollPosition();
             getVehicleServiceRecords(formValues.vehicleId);

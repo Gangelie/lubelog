@@ -9,24 +9,15 @@
     });
 }
 function showEditPlanRecordModal(planRecordId, nocache) {
-    if (!nocache) {
-        var existingContent = $("#planRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getPlanRecordModelData().id;
-            var isNotTemplate = !getPlanRecordModelData().isTemplate;
-            if (existingId == planRecordId && isNotTemplate && $('[data-changed=true]').length > 0) {
-                $('#planRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('planRecordModal', planRecordId)) {
+        return;
     }
     $.get(`/Vehicle/GetPlanRecordForEditById?planRecordId=${planRecordId}`, function (data) {
         if (data) {
             $("#planRecordModalContent").html(data);
             //initiate datepicker
             initDatePicker($('#planRecordDate'));
+            trackDialogChanges('planRecordModal', planRecordId);
             $('#planRecordModal').modal('show');
             bindModalInputChanges('planRecordModal');
             $('#planRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -39,24 +30,15 @@ function showEditPlanRecordModal(planRecordId, nocache) {
 }
 function showEditPlanRecordTemplateModal(planRecordTemplateId, nocache) {
     hidePlanRecordTemplatesModal();
-    if (!nocache) {
-        var existingContent = $("#planRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getPlanRecordModelData().id;
-            var isTemplate = getPlanRecordModelData().isTemplate;
-            if (existingId == planRecordTemplateId && isTemplate && $('[data-changed=true]').length > 0) {
-                $('#planRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('planRecordModal', planRecordTemplateId, true)) {
+        return;
     }
     $.get(`/Vehicle/GetPlanRecordTemplateForEditById?planRecordTemplateId=${planRecordTemplateId}`, function (data) {
         if (data) {
             $("#planRecordModalContent").html(data);
             //initiate datepicker
             initDatePicker($('#planRecordDate'));
+            trackDialogChanges('planRecordModal', planRecordTemplateId, true);
             $('#planRecordModal').modal('show');
             bindModalInputChanges('planRecordModal');
             $('#planRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -84,6 +66,7 @@ function deletePlanRecord(planRecordId, noModal) {
             $.post(`/Vehicle/DeletePlanRecordById?planRecordId=${planRecordId}`, function (data) {
                 if (data.success) {
                     if (!noModal) {
+                        discardDialogDraft('planRecordModal');
                         hideAddPlanRecordModal();
                     }
                     successToast("Plan Record Deleted");
@@ -111,6 +94,7 @@ function savePlanRecordToVehicle(isEdit) {
     $.post('/Vehicle/SavePlanRecordToVehicleId', { planRecord: formValues }, function (data) {
         if (data.success) {
             successToast(isEdit ? "Plan Record Updated" : "Plan Record Added.");
+            discardDialogDraft('planRecordModal');
             hideAddPlanRecordModal();
             if (!getPlanRecordModelData().createdFromReminder) {
                 saveScrollPosition();
@@ -174,6 +158,7 @@ function deletePlannerRecordTemplate(planRecordTemplateId) {
                 $("#workAroundInput").hide();
                 if (data.success) {
                     successToast("Plan Template Deleted");
+                    discardDialogDraft('planRecordModal');
                     hideAddPlanRecordModal();
                 } else {
                     errorToast(data.message);
@@ -197,6 +182,7 @@ function savePlanRecordTemplate(isEdit) {
     $.post('/Vehicle/SavePlanRecordTemplateToVehicleId', { planRecord: formValues }, function (data) {
         if (data.success) {
             if (isEdit) {
+                discardDialogDraft('planRecordModal');
                 hideAddPlanRecordModal();
                 showPlanRecordTemplatesModal();
                 $('[data-changed=true]').attr('data-changed', false)

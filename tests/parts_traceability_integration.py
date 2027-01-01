@@ -610,6 +610,27 @@ class PartsTraceability(unittest.TestCase):
         result = subprocess.run(command, text=True, capture_output=True, timeout=90, env={**os.environ, "TMPDIR": self.temp.name})
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    @unittest.skipUnless(os.environ.get("PARTS_TEST_CHROMIUM") and shutil.which("node"), "Chromium not configured")
+    def test_browser_drafts(self):
+        vehicle = self.vehicle("DRAFT-1")
+        extra = self.supply(vehicle, "EX-1", "Zusatz", "", "100", "1000")
+        records, supplies = [], {}
+        for index, (name, mode) in enumerate((("service", SERVICE), ("repair", REPAIR), ("upgrade", UPGRADE), ("gas", GAS), ("plan", PLAN)), 1):
+            first, second = (self.supply(vehicle, f"{name}-{x}", f"{name} {x}", "", "1", str(index * 10)) for x in (1, 2))
+            supplies[name] = (first, second)
+            clean = self.save(mode, vehicle, f"{name} unverändert")
+            record = self.save(mode, vehicle, name, [(first, "1"), (second, "1")], cost="500", mileage=2000)
+            # one part is returned, the additional supply costs ten each
+            records.append({"type": name, "id": record, "clean": clean, "pending": str(index), "kept": [second], "returned": [first],
+                            "cost": f"{500 - index * 10 + index * 10},00", "costWithoutPending": f"{500 - index * 10},00"})
+        self.run_browser("parts_drafts_browser.mjs", json.dumps({"vehicle": vehicle, "extra": extra, "records": records}))
+        usage = {(x["RecordType"], int(x["SupplyId"]), x["UsedQuantity"]) for x in self.export_usage(vehicle)}
+        types = {"service": "ServiceRecord", "repair": "RepairRecord", "upgrade": "UpgradeRecord", "gas": "GasRecord", "plan": "PlanRecord"}
+        self.assertEqual({(types[x["type"]], supply, quantity) for x in records for supply, quantity in ((x["kept"][0], "1"), (extra, x["pending"]))}, usage)
+        self.assertEqual((85, 850), self.stock(vehicle, extra))
+        for name, (first, second) in supplies.items():
+            self.assertEqual((1, 0), (self.stock(vehicle, first)[0], self.stock(vehicle, second)[0]), name)
+
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

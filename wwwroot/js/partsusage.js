@@ -2,7 +2,8 @@
 var supplyUsageHistory = [];
 var deletedSupplyUsageHistory = [];
 var assignedPartRows = []; //assigned parts by row index, unaffected by removals
-var pendingPartsCost = 0; //cost of supplies that are selected but not saved yet
+var pendingParts = []; //supplies that are selected but not saved yet
+var pendingPartsCost = 0;
 
 //Dialogs remain in the page after they are closed, every element id therefore ends with the type of the record.
 function getPartsElement(name) {
@@ -11,6 +12,7 @@ function getPartsElement(name) {
 function initAssignedParts() {
     deletedSupplyUsageHistory = [];
     assignedPartRows = supplyUsageHistory.slice();
+    pendingParts = [];
     pendingPartsCost = 0;
 }
 function getAssignedPartsCost() {
@@ -56,6 +58,7 @@ function returnAssignedPart(index, sender, costInputId) {
 //Called whenever the selection in the supply store changes.
 function setPendingParts(selection, costInputId) {
     let difference = selection.totalCost - pendingPartsCost;
+    pendingParts = selection.details;
     pendingPartsCost = selection.totalCost;
     adjustCostForParts(costInputId, difference);
     let template = getPartsElement('PendingRow')[0];
@@ -79,6 +82,27 @@ function setPendingParts(selection, costInputId) {
     if (selection.details.length > 0) {
         bootstrap.Collapse.getOrCreateInstance(getPartsElement('Body')[0], { toggle: false }).show();
     }
+}
+function deselectSupply(supplyId) {
+    //the list of supplies is not necessarily loaded.
+    $(`.supply-store-row input[type=checkbox][value='${supplyId}']`).prop('checked', false).trigger('change');
+    selectedSupplies = selectedSupplies.filter(x => x.supplyId != supplyId);
+    let details = pendingParts.filter(x => x.supplyId != supplyId);
+    setPendingParts({ details: details, totalCost: details.reduce((sum, x) => sum + x.cost, 0) }, getCostInputId());
+}
+//Applies the selection of the current dialog after the list of supplies was loaded.
+function restoreSupplySelection() {
+    $('.supply-store-row input[type=checkbox]:checked').each((index, elem) => {
+        if (!selectedSupplies.some(x => x.supplyId == elem.value)) {
+            $(elem).prop('checked', false).trigger('change');
+        }
+    });
+    selectedSupplies.forEach(x => {
+        let row = $(`.supply-store-row:has(input[type=checkbox][value='${x.supplyId}'])`);
+        row.find('.supplyquantityinput input').val(x.quantity);
+        row.find('input[type=checkbox]').prop('checked', true).trigger('change');
+    });
+    $('#inputCopySuppliesAttachments').prop('checked', copySuppliesAttachments);
 }
 function formatPartsCost(cost) {
     return globalAppendCurrency(globalFloatToString(cost.toFixed(2)));

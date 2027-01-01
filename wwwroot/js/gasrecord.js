@@ -11,17 +11,8 @@
     });
 }
 function showEditGasRecordModal(gasRecordId, nocache) {
-    if (!nocache) {
-        var existingContent = $("#gasRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getGasRecordModelData().id;
-            if (existingId == gasRecordId && $('[data-changed=true]').length > 0) {
-                $('#gasRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('gasRecordModal', gasRecordId)) {
+        return;
     }
     $.get(`/Vehicle/GetGasRecordForEditById?gasRecordId=${gasRecordId}`, function (data) {
         if (data) {
@@ -30,6 +21,7 @@ function showEditGasRecordModal(gasRecordId, nocache) {
             //initiate datepicker
             initDatePicker($('#gasRecordDate'));
             initTagSelector($("#gasRecordTag"));
+            trackDialogChanges('gasRecordModal', gasRecordId);
             $('#gasRecordModal').modal('show');
             bindModalInputChanges('gasRecordModal');
             $('#gasRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -49,6 +41,7 @@ function deleteGasRecord(gasRecordId) {
         if (result.isConfirmed) {
             $.post(`/Vehicle/DeleteGasRecordById?gasRecordId=${gasRecordId}`, function (data) {
                 if (data.success) {
+                    discardDialogDraft('gasRecordModal');
                     hideAddGasRecordModal();
                     successToast("Gas Record deleted");
                     var vehicleId = GetVehicleId().vehicleId;
@@ -83,6 +76,7 @@ function saveGasRecordToVehicle(isEdit) {
     $.post('/Vehicle/SaveGasRecordToVehicleId', { gasRecord: formValues }, function (data) {
         if (data.success) {
             successToast(isEdit ? "Gas Record Updated" : "Gas Record Added.");
+            discardDialogDraft('gasRecordModal');
             hideAddGasRecordModal();
             saveScrollPosition();
             getVehicleGasRecords(formValues.vehicleId);
@@ -512,6 +506,7 @@ function saveMultipleGasRecordsToVehicle() {
     $.post('/Vehicle/SaveMultipleGasRecords', { editModel: formValues }, function (data) {
         if (data.success) {
             successToast("Gas Records Updated");
+            discardDialogDraft('gasRecordModal');
             hideAddGasRecordModal();
             saveScrollPosition();
             getVehicleGasRecords(GetVehicleId().vehicleId);

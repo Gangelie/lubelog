@@ -10,17 +10,8 @@
     });
 }
 function showEditUpgradeRecordModal(upgradeRecordId, nocache) {
-    if (!nocache) {
-        var existingContent = $("#upgradeRecordModalContent").html();
-        if (existingContent.trim() != '') {
-            //check if id is same.
-            var existingId = getUpgradeRecordModelData().id;
-            if (existingId == upgradeRecordId && $('[data-changed=true]').length > 0) {
-                $('#upgradeRecordModal').modal('show');
-                $('.cached-banner').show();
-                return;
-            }
-        }
+    if (!nocache && restoreDialogDraft('upgradeRecordModal', upgradeRecordId)) {
+        return;
     }
     $.get(`/Vehicle/GetUpgradeRecordForEditById?upgradeRecordId=${upgradeRecordId}`, function (data) {
         if (data) {
@@ -28,6 +19,7 @@ function showEditUpgradeRecordModal(upgradeRecordId, nocache) {
             //initiate datepicker
             initDatePicker($('#upgradeRecordDate'));
             initTagSelector($("#upgradeRecordTag"));
+            trackDialogChanges('upgradeRecordModal', upgradeRecordId);
             $('#upgradeRecordModal').modal('show');
             bindModalInputChanges('upgradeRecordModal');
             $('#upgradeRecordModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -47,6 +39,7 @@ function deleteUpgradeRecord(upgradeRecordId) {
         if (result.isConfirmed) {
             $.post(`/Vehicle/DeleteUpgradeRecordById?upgradeRecordId=${upgradeRecordId}`, function (data) {
                 if (data.success) {
+                    discardDialogDraft('upgradeRecordModal');
                     hideAddUpgradeRecordModal();
                     successToast("Upgrade Record Deleted");
                     var vehicleId = GetVehicleId().vehicleId;
@@ -73,6 +66,7 @@ function saveUpgradeRecordToVehicle(isEdit) {
     $.post('/Vehicle/SaveUpgradeRecordToVehicleId', { upgradeRecord: formValues }, function (data) {
         if (data.success) {
             successToast(isEdit ? "Upgrade Record Updated" : "Upgrade Record Added.");
+            discardDialogDraft('upgradeRecordModal');
             hideAddUpgradeRecordModal();
             saveScrollPosition();
             getVehicleUpgradeRecords(formValues.vehicleId);
