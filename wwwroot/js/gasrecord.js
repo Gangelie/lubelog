@@ -280,7 +280,7 @@ function convertGasConsumptionUnits(currentUnit, destinationUnit, save) {
                 break;
         }
     }
-    sender.text(senderLabel);
+    setUnitHeader(sender, senderLabel);
     $("[data-gas-type='consumption']").attr("data-label", senderLabel);
     updateMPGLabels();
 }
@@ -297,7 +297,7 @@ function convertFuelMileageUnits(currentUnit, destinationUnit, save) {
                         elem.innerText = globalFloatToString(convertedAmount.toFixed(2));
                     }
                 });
-                sender.text(sender.text().replace(sender.attr("data-unit"), "km/l"));
+                setUnitHeader(sender, sender.text().replace(sender.attr("data-unit"), "km/l"));
                 sender.attr("data-unit", "km/l");
                 $("[data-gas-type='fueleconomy']").attr('data-label', sender.text());
                 if (save) { setDebounce(saveUserGasTabPreferences); }
@@ -313,7 +313,7 @@ function convertFuelMileageUnits(currentUnit, destinationUnit, save) {
                         elem.innerText = globalFloatToString(convertedAmount.toFixed(2));
                     }
                 });
-                sender.text(sender.text().replace(sender.attr("data-unit"), "l/100km"));
+                setUnitHeader(sender, sender.text().replace(sender.attr("data-unit"), "l/100km"));
                 sender.attr("data-unit", "l/100km");
                 $("[data-gas-type='fueleconomy']").attr('data-label', sender.text());
                 if (save) { setDebounce(saveUserGasTabPreferences); }
@@ -376,6 +376,15 @@ function updateMPGLabels() {
     }
 }
 
+//headers wrap before the unit if there is not enough space.
+function setUnitHeader(header, label) {
+    let unitIndex = label.lastIndexOf('(');
+    if (unitIndex < 1) {
+        header.text(label);
+        return;
+    }
+    header.text(label.slice(0, unitIndex)).append(document.createElement('wbr'), document.createTextNode(label.slice(unitIndex)));
+}
 function toggleUnits(sender) {
     event.preventDefault();
     //check which column to convert.

@@ -125,6 +125,14 @@ namespace CarCareTracker.Helper
             }
         }
 
+        /// <summary>
+        /// Maximum number of characters of a short date in the current culture, used for the width of date columns.
+        /// </summary>
+        public static int GetShortDateLength()
+        {
+            //two digit days of every month and weekday, formats might contain names.
+            return Enumerable.Range(0, 12 * 7).Max(x => new DateTime(2026, x / 7 + 1, 22 + x % 7).ToShortDateString().Length);
+        }
         public static string TruncateStrings(string input, int maxLength = 25)
         {
             if (string.IsNullOrWhiteSpace(input))
