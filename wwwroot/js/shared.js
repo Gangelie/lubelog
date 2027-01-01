@@ -1687,7 +1687,7 @@ function searchTableRows(tabName) {
     }).then(function (result) {
         if (result.isConfirmed) {
             var rowData = $(`#${tabName} table tbody tr`);
-            var filteredRows = $(`#${tabName} table tbody tr td:containsNC('${result.value.searchString}')`).parent();
+            var filteredRows = $(`#${tabName} table tbody tr td:containsNC('${result.value.searchString}')`).parent().add(getRowsByPartNumber(tabName, result.value.searchString));
             var splitSearchString = result.value.searchString.split('=');
             if (result.value.searchString.includes('=') && splitSearchString.length == 2) {
                 //column specific search.
@@ -1697,6 +1697,9 @@ function searchTableRows(tabName) {
                 var colSearchString = splitSearchString[1];
                 var colIndex = columns.findIndex(x => x == columnName) + 1;
                 filteredRows = $(`#${tabName} table tbody tr td:nth-child(${colIndex}):containsNC('${colSearchString}')`).parent();
+                if (rowData.children(`td:nth-child(${colIndex})`).is('[data-part-keys]')) {
+                    filteredRows = filteredRows.add(getRowsByPartNumber(tabName, colSearchString));
+                }
             }
             if (result.value.searchString.trim() == '') {
                 rowData.removeClass('override-hide');

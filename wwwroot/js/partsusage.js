@@ -90,3 +90,14 @@ function updatePartsSection() {
     getPartsElement('Subtotal').toggleClass('d-none', partCount == 0);
     getPartsElement('SubtotalValue').text(formatPartsCost(getAssignedPartsCost()));
 }
+//Part numbers match regardless of spaces, hyphens, other punctuation and casing. Same rules as PartsHelper.NormalizePartNumber.
+function normalizePartNumber(input) {
+    return input.replace(/[^\p{L}\p{Nd}]/gu, '').toUpperCase();
+}
+function getRowsByPartNumber(tabName, searchString) {
+    let searchKey = normalizePartNumber(searchString);
+    if (searchKey.length < 3) {
+        return $();
+    }
+    return $(`#${tabName} table tbody tr td[data-part-keys]`).filter((index, elem) => $(elem).attr('data-part-keys').split('|').some(x => x.includes(searchKey))).parent();
+}
