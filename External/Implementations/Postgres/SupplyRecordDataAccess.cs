@@ -100,7 +100,10 @@ namespace CarCareTracker.External.Implementations
                 if (supplyRecord.Id == default)
                 {
                     string cmd = $"INSERT INTO app.{tableName} (vehicleId, data) VALUES(@vehicleId, CAST(@data AS jsonb)) RETURNING id";
-                    using (var ctext = pgDataSource.CreateCommand(cmd))
+                    //both steps in one transaction, otherwise an empty record remains if the data is rejected.
+                    using (var connection = pgDataSource.OpenConnection())
+                    using (var transaction = connection.BeginTransaction())
+                    using (var ctext = new NpgsqlCommand(cmd, connection, transaction))
                     {
                         ctext.Parameters.AddWithValue("vehicleId", supplyRecord.VehicleId);
                         ctext.Parameters.AddWithValue("data", "{}");
@@ -109,15 +112,19 @@ namespace CarCareTracker.External.Implementations
                         if (supplyRecord.Id != default)
                         {
                             string cmdU = $"UPDATE app.{tableName} SET data = CAST(@data AS jsonb) WHERE id = @id";
-                            using (var ctextU = pgDataSource.CreateCommand(cmdU))
+                            using (var ctextU = new NpgsqlCommand(cmdU, connection, transaction))
                             {
                                 var serializedData = JsonSerializer.Serialize(supplyRecord);
                                 ctextU.Parameters.AddWithValue("id", supplyRecord.Id);
                                 ctextU.Parameters.AddWithValue("data", serializedData);
-                                return ctextU.ExecuteNonQuery() > 0;
+                                if (ctextU.ExecuteNonQuery() > 0)
+                                {
+                                    transaction.Commit();
+                                    return true;
+                                }
                             }
                         }
-                        return supplyRecord.Id != default;
+                        return false;
                     }
                 }
                 else

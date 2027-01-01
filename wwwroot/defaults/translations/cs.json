@@ -51,5 +51,7 @@
   "Supply_Transaction_History": "Historie pohybů",
   "The_supply_of_a_returned_part_does_not_exist_anymore._The_part_remains_assigned_to_this_record._Please_reload_the_page": "Původní díl vráceného dílu již neexistuje. Díl zůstává přiřazen k tomuto záznamu. Obnovte prosím stránku",
   "The_supply_does_not_exist_anymore,_this_part_can_not_be_returned": "Původní díl již neexistuje, tento díl nelze vrátit",
-  "This_record_contains_a_part_from_the_inventory_of_a_vehicle_you_can_not_edit": "Tento záznam obsahuje díl ze skladu vozidla, které nemůžete upravovat"
+  "This_record_contains_a_part_from_the_inventory_of_a_vehicle_you_can_not_edit": "Tento záznam obsahuje díl ze skladu vozidla, které nemůžete upravovat",
+  "Not_imported,_the_supply_could_not_be_saved": "Neimportováno, díl se nepodařilo uložit",
+  "Failed": "Neúspěšné"
 }

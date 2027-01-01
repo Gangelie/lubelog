@@ -76,7 +76,7 @@ namespace CarCareTracker.Controllers
             var userLanguage = _config.GetUserConfig(User).UserLanguage;
             var existingSupplies = _supplyRecordDataAccess.GetSupplyRecordsByVehicleId(vehicleId);
             var report = new List<OperationResponse>();
-            int imported = 0, skipped = 0, conflicts = 0;
+            int imported = 0, skipped = 0, conflicts = 0, failed = 0;
             for (int i = 0; i < supplies.Count; i++)
             {
                 var supply = supplies[i];
@@ -93,19 +93,38 @@ namespace CarCareTracker.Controllers
                         conflicts++;
                         report.Add(OperationResponse.Failed(GetMessage("Conflict, not imported because a similar supply exists. Clear the SupplyId in this row to import it anyway")));
                         continue;
-                    case SupplyImportAction.ImportIdInUse:
-                        report.Add(OperationResponse.Succeed(GetMessage("Imported with a new id, the SupplyId belongs to a different supply")));
-                        break;
                 }
-                _supplyRecordDataAccess.SaveSupplyRecordToVehicle(supply);
+                if (!TrySaveSupply(supply))
+                {
+                    failed++;
+                    report.Add(OperationResponse.Failed(GetMessage("Not imported, the supply could not be saved")));
+                    continue;
+                }
                 imported++;
+                if (action == SupplyImportAction.ImportIdInUse)
+                {
+                    report.Add(OperationResponse.Succeed(GetMessage("Imported with a new id, the SupplyId belongs to a different supply")));
+                }
             }
             if (!report.Any())
             {
                 return OperationResponse.Succeed($"{imported} Records Imported");
             }
             var summary = $"{_translator.Translate(userLanguage, "Imported")}: {imported}, {_translator.Translate(userLanguage, "Skipped")}: {skipped}, {_translator.Translate(userLanguage, "Conflicts")}: {conflicts}";
-            return OperationResponse.Succeed(summary, report);
+            return failed == 0 ? OperationResponse.Succeed(summary, report) : OperationResponse.Failed($"{summary}, {_translator.Translate(userLanguage, "Failed")}: {failed}", report);
+        }
+        //the remaining rows are imported even if the database rejects one.
+        private bool TrySaveSupply(SupplyRecord supply)
+        {
+            try
+            {
+                return _supplyRecordDataAccess.SaveSupplyRecordToVehicle(supply);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error importing supply");
+                return false;
+            }
         }
     }
 }

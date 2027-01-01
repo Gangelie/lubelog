@@ -93,7 +93,9 @@
                 }
             } else {
                 errorToast(data.message);
-                showImportResults(data);
+                if (showImportResults(data) && mode == "SupplyRecord") {
+                    getVehicleSupplyRecords(vehicleId); //other rows might have been imported
+                }
             }
         });
     }
