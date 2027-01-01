@@ -79,7 +79,7 @@ class PartsTraceability(unittest.TestCase):
         environment.update({
             "LUBELOGGER_LOCALE_OVERRIDE": "cs-CZ", "EnableAuth": "true", "EnableShopSupplies": "true",
             "EnableCsvImports": "true", "UserLanguage": "de_DE", "UseMPG": "false",
-            **{f"VisibleTabs__{i}": str(tab) for i, tab in enumerate((8, 0, 1, 2, 4, 7, 10))},
+            **{f"VisibleTabs__{i}": str(tab) for i, tab in enumerate((8, 0, 1, 2, 4, 7, 10, 3))},
             "UserNameHash": hashlib.sha256(b"root").hexdigest(), "UserPasswordHash": hashlib.sha256(b"secret").hexdigest()})
         if os.environ.get("PARTS_TEST_POSTGRES_CONNECTION"):
             environment["POSTGRES_CONNECTION"] = os.environ["PARTS_TEST_POSTGRES_CONNECTION"]
@@ -587,12 +587,49 @@ class PartsTraceability(unittest.TestCase):
             self.assertFalse(self.import_csv(mode, other, usage)["success"])
         self.assertEqual(5, len(self.supplies(other)))
 
+    def test_repeated_import_with_reassigned_id(self):
+        # the original ids belong to unrelated supplies of the target vehicle
+        vehicle = self.vehicle("IMP-3")
+        unrelated = [self.supply(vehicle, f"UN-{x}", f"Fremdteil {x}", "Extra", "7", "70") for x in range(2)]
+        columns = self.export_records(SUPPLY, vehicle)[1]
+        rows = [{**columns[index], "SupplyId": str(unrelated[index]), "PartNumber": number, "Description": description, "PartSupplier": "Autodoc",
+                 "PartQuantity": "5", "Cost": "100"} for index, (number, description) in enumerate((("600 0006 00", "Kupplungssatz"), ("", "Unterlegscheibe")))]
+        filename = self.write_csv(rows)
+        result = self.import_csv(SUPPLY, vehicle, filename)
+        self.assertIn("Importiert: 2, Übersprungen: 0, Konflikte: 0", result["message"])
+        self.assertTrue(all(x["success"] and "Mit neuer ID importiert" in x["message"] for x in result["additionalData"]), result)
+        added = set(self.supplies(vehicle)) - set(unrelated)
+        self.assertEqual(2, len(added))
+
+        def repeat(name):
+            before = self.supplies(vehicle)
+            result = self.import_csv(SUPPLY, vehicle, name)
+            self.assertIn("Importiert: 0, Übersprungen: 0, Konflikte: 2", result["message"])
+            self.assertEqual([False, False], [x["success"] for x in result["additionalData"]])
+            self.assertTrue(all("Konflikt" in x["message"] for x in result["additionalData"]), result)
+            self.assertEqual(before, self.supplies(vehicle))
+
+        repeat(filename)
+        repeat(filename)
+        # using a part changes its remaining quantity and cost, it is still the same supply
+        used = next(i for i, x in self.supplies(vehicle).items() if x["partNumber"] == "600 0006 00")
+        self.save(REPAIR, vehicle, "Kupplung", [(used, "5")])
+        self.assertEqual((0, 0), self.stock(vehicle, used))
+        repeat(filename)
+        # the same file uploaded again with rows in another order
+        repeat(self.write_csv(rows[::-1]))
+        for supply in unrelated:
+            self.assertEqual((7, 70), self.stock(vehicle, supply))
+
     def test_api_and_translations(self):
-        vehicle, _, repair = self.acceptance("API-1")
+        vehicle, supplies, repair = self.acceptance("API-1")
         self.assertEqual({"vehicleId", "id", "date", "odometer", "description", "notes", "cost", "tags", "extraFields", "files"}, set(self.records(REPAIR, vehicle)[0]))
         self.assertEqual({"vehicleId", "id", "date", "partNumber", "partSupplier", "partQuantity", "description", "cost", "notes", "tags", "extraFields", "files"},
                          set(next(iter(self.supplies(vehicle).values()))))
-        self.assertIn("Zwischensumme Teile", self.dialog(REPAIR, repair))  # root uses de_DE without an installed translation
+        markup = html.unescape(self.dialog(REPAIR, repair))  # root uses de_DE without an installed translation
+        for label in ("Ersatzteile <span", "Ersatzteilkosten", ">Menge</th>", ">Gesamtpreis</th>"):
+            self.assertIn(label, markup)
+        self.assertIn(">Buchungsverlauf</summary>", html.unescape(self.supply_dialog(supplies[0])))
         defaults = self.app / "wwwroot" / "defaults"
         english, german, czech = (json.loads((defaults / x).read_text(encoding="utf-8")) for x in ("en_US.json", "translations/de.json", "translations/cs.json"))
         self.assertEqual(set(german), set(czech))
@@ -630,6 +667,22 @@ class PartsTraceability(unittest.TestCase):
         self.assertEqual((85, 850), self.stock(vehicle, extra))
         for name, (first, second) in supplies.items():
             self.assertEqual((1, 0), (self.stock(vehicle, first)[0], self.stock(vehicle, second)[0]), name)
+
+    @unittest.skipUnless(os.environ.get("PARTS_TEST_CHROMIUM") and shutil.which("node"), "Chromium not configured")
+    def test_browser_layout(self):
+        vehicle, _, _ = self.acceptance("LAY-1")
+        oil = self.supply(vehicle, "0W30-504507", "Motoröl", "Autodoc", "20", "4980")
+        for number in range(1, 6):
+            self.save(SERVICE, vehicle, f"Ölwechsel {number}", [(oil, "2")], date=f"{20 + number}.12.2026", mileage=288000 + number)
+        self.save(UPGRADE, vehicle, "Anhängerkupplung", date="28.12.2026", mileage=288100)
+        for day, mileage in (("27", 288200), ("28", 288900)):
+            self.save(GAS, vehicle, "", date=f"{day}.12.2026", mileage=mileage, cost="1815", isFillToFull="true")
+        self.api(f"/api/vehicle/taxrecords/add?vehicleId={vehicle}", {"date": "28.12.2026", "description": "Steuer", "cost": "100"})
+        self.api(f"/api/vehicle/odometerrecords/add?vehicleId={vehicle}", {"date": "28.12.2026", "initialOdometer": "288000", "odometer": "288900"})
+        exported = next(x for x in self.export_records(SUPPLY, vehicle)[1] if x["SupplyId"] == str(oil))
+        self.assertEqual({f"Ölwechsel {x}" for x in range(1, 6)}, set(exported["UsageDescriptions"].split(" | ")))
+        self.assertEqual(5, sum(x["SupplyId"] == str(oil) for x in self.export_usage(vehicle)))
+        self.run_browser("parts_layout_browser.mjs", vehicle, oil)
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ The parts of a completed plan belong to the record created from it. They are rea
 
 ## Supplies
 
-The supply dialog shows purchase values, remaining stock and every usage with a link to the record. Additional columns (original quantity and cost, total used quantity, last used date and odometer, used in) are available under *Visible Columns* and hidden by default.
+The supply dialog shows purchase values, remaining stock and every usage with a link to the record. Additional columns (original quantity and cost, total used quantity, last used date and odometer, used in) are available under *Visible Columns* and hidden by default. *Used in* shows the three latest records, all others can be expanded and are found by the search within the tab. The log of all transactions of a supply is collapsed below its usage history.
 
 LubeLogger only stores the remaining quantity and cost of a supply. Original values are therefore:
 
@@ -73,6 +73,8 @@ Supplies in files with a `SupplyId` column are compared with the existing suppli
 | Same id, date, part number, description and supplier | Skipped as duplicate |
 | Same details under another id, or same id and only the same part number or description | Conflict, not imported |
 | Same id, but an unrelated supply | Imported with a new id |
+
+Importing the same file again never adds supplies that were imported with a new id before, they are reported as conflicts. This no longer applies if the date, part number, description or supplier of the supply was edited in the meantime.
 
 Clear the `SupplyId` of a row to import it regardless. Service, repair and upgrade imports work as before: additional columns are ignored, no parts are assigned, and importing the same file twice creates the records twice.
 
