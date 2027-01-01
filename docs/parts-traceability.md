@@ -18,6 +18,23 @@ The overviews have a **Parts** column that can be hidden under *Visible Columns*
 
 Searching ignores spaces, hyphens, other punctuation and casing in part numbers, e.g. `600000600` finds `600 0006 00`. At least three letters or digits are required. This applies to the vehicle search and to the search within a tab.
 
+### Unsaved changes
+
+Every dialog has its own list of assigned, selected and returned parts. If an existing record is changed and its dialog is closed without saving, or another tab is opened, the input is kept for that record and shown again when it is reopened. Saving or deleting the record discards it.
+
+### Returning parts
+
+The server compares returned parts with the stored record, the list sent by the browser is not trusted:
+
+- Only parts assigned to the stored record can be returned, each entry once and with its stored quantity and cost.
+- The user needs access to the vehicle of the supply. Shop supplies remain shared between all users.
+- Newly used quantities must be positive and in stock.
+- If any part is rejected, nothing is saved and the inventory is not changed.
+
+Requests that change the inventory are processed one after another, so that sending the same request twice cannot return parts twice. This applies to a single server process.
+
+The parts of a completed plan belong to the record created from it. They are read-only in the plan, the plan cannot be reopened, and deleting it does not return them.
+
 ## Supplies
 
 The supply dialog shows purchase values, remaining stock and every usage with a link to the record. Additional columns (original quantity and cost, total used quantity, last used date and odometer, used in) are available under *Visible Columns* and hidden by default.
@@ -67,12 +84,8 @@ English, German and Czech labels are included in `wwwroot/defaults`. German and 
 
 - Entries created before part numbers or suppliers were stored show what is available. The supplier is looked up in the supply if it still exists.
 - The remaining cost of a supply is rounded to three decimals with every usage, which is unchanged upstream behavior. Returning parts can leave a remainder below 0.001 per usage.
-- Moving a completed plan to *Done* again creates a second record listing the same parts. The used quantity of the supply remains correct.
-- Dialogs for different record types share the list of assigned parts. Reopening a dialog with unsaved changes after another dialog was opened can therefore use the wrong parts. This is existing behavior, reload the page in that case.
-
-### Existing authorization issue with returned parts
-
-This was found during development, exists upstream as well and was deliberately not changed here. When a record is saved, the list of returned parts (`DeletedRequisitionHistory`) is taken from the request. The server neither checks that these parts were assigned to the record nor that the user may edit the supply they are returned to. A user who can edit any vehicle could send a crafted request that increases the quantity and cost of a supply in another vehicle. A fix should compare returned parts with the stored record and check permission for the supply.
+- Unsaved changes are kept in the browser page only. They are lost when the page is reloaded or left.
+- Unsaved input in dialogs for *new* records is not kept, *Add* always opens an empty dialog.
 
 ## Tests
 
@@ -81,4 +94,6 @@ dotnet publish CarCareTracker.csproj -c Release -o /tmp/publish
 DOTNET_ROOT=/path/to/dotnet python3 tests/parts_traceability_integration.py /tmp/publish
 ```
 
-Set `PARTS_TEST_POSTGRES_CONNECTION` to use a disposable PostgreSQL database instead of LiteDB, and `PARTS_TEST_CHROMIUM` to the path of Chromium to include the browser test.
+Set `PARTS_TEST_POSTGRES_CONNECTION` to use a disposable PostgreSQL database instead of LiteDB, and `PARTS_TEST_CHROMIUM` to the path of Chromium to include the browser tests.
+
+The PostgreSQL database has to be empty, because `tests/fixtures/legacy_parts.db` is imported into it. The fixture contains synthetic records written by an earlier version.
