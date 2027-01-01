@@ -38,7 +38,8 @@
     }
     @if (Model.Usages.Any())
     {
-        <table class="table table-sm align-middle mb-2 parts-table" id="supplyUsageTable">
+        <div class="table-responsive">
+        <table class="table table-sm align-middle mb-2 small parts-table" id="supplyUsageTable">
             <thead>
                 <tr>
                     <th scope="col">@T("Date")</th>
@@ -54,7 +55,7 @@
                 @foreach (PartUsage usage in Model.Usages)
                 {
                     <tr>
-                        <td data-label="@T("Date")">@usage.UsageDate.ToShortDateString()</td>
+                        <td data-label="@T("Date")" class="text-nowrap">@usage.UsageDate.ToShortDateString()</td>
                         <td data-label="@T("Vehicle")">@usage.VehicleName</td>
                         <td data-label="@T("Record")">
                             <span>
@@ -63,13 +64,14 @@
                             </span>
                         </td>
                         <td data-label="@T("Odometer")" class="text-end">@(usage.Odometer?.ToString() ?? "---")</td>
-                        <td data-label="@T("Since installation")" class="text-end">@(usage.DistanceSinceInstallation == null ? "---" : $"{usage.DistanceSinceInstallation} {PartsHelper.GetDistanceUnit(usage.UseHours, userConfig.UseMPG)}")</td>
+                        <td data-label="@T("Since installation")" class="text-end text-nowrap">@(usage.DistanceSinceInstallation == null ? "---" : $"{usage.DistanceSinceInstallation} {PartsHelper.GetDistanceUnit(usage.UseHours, userConfig.UseMPG)}")</td>
                         <td data-label="@T("Used Quantity")" class="text-end">@PartsHelper.FormatDecimal(usage.Quantity)</td>
                         <td data-label="@T("Used Cost")" class="text-end">@usage.Cost.ToString("C2")</td>
                     </tr>
                 }
             </tbody>
         </table>
+        </div>
     }
     else if (Model.UnresolvedQuantity == 0)
     {

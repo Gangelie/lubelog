@@ -1199,6 +1199,43 @@ html[data-bs-theme="dark"] .swal2-validation-message {
         white-space: nowrap;
     }
 }
+@media (min-width: 576px) {
+    /* Compact layout, only while at least one of the usage columns is visible (hidden columns have display:none as inline style). */
+    .supply-record-table:has(th:is([data-column="originalquantity"], [data-column="originalcost"], [data-column="usedquantity"], [data-column="lastuseddate"], [data-column="lastusedodometer"], [data-column="usedin"]):not([style*="none"])) {
+        font-size: 0.8125rem;
+        display: block; /* otherwise long texts widen the rows */
+
+        :is(thead, tbody) {
+            display: block;
+        }
+        :is(th, td)[data-column] {
+            flex-shrink: 1 !important;
+            min-width: 5.5rem;
+            padding-inline: 0.25rem;
+        }
+        :is(th, td)[data-column$="quantity"] {
+            min-width: 4.25rem;
+        }
+        :is(th, td)[data-column="usedquantity"] {
+            min-width: 5.5rem;
+        }
+        :is(th, td)[data-column="partnumber"] {
+            min-width: 6.75rem;
+        }
+        :is(th, td)[data-column$="cost"] {
+            min-width: 6.25rem;
+        }
+        :is(th, td):is([data-column="description"], [data-column="usedin"]) {
+            min-width: 9rem;
+        }
+        th[data-column],
+        td:is([data-column="partnumber"], [data-column="supplier"], [data-column="description"], [data-column="notes"], [data-column="usedin"]),
+        td[data-column="usedin"] .text-truncate {
+            white-space: normal !important;
+            overflow-wrap: anywhere;
+        }
+    }
+}
 .parts-section-toggle .bi-chevron-down {
     display: inline-block;
     transition: transform .2s ease;
