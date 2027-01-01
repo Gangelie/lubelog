@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -46,7 +47,7 @@ ACCEPTANCE_PARTS = [  # number, description, supplier, quantity, total cost
     ("N10406204", "Schraube M8", "Skoda", "3", "243"),
     ("705.708", "ELRING", "", "1", "28"),
 ]
-ROOT, ALICE = "root:secret", "alice:wonder"
+ROOT, ALICE, BOB = "root:secret", "alice:wonder", "bob:builder"
 
 
 def text(markup):
@@ -59,6 +60,38 @@ def flatten(value, prefix):
     if isinstance(value, list):
         return {k: v for i, item in enumerate(value) for k, v in flatten(item, f"{prefix}[{i}]").items()}
     return {prefix: value}
+
+
+def sql(command):
+    """Minimal PostgreSQL client to cause errors in the disposable test database, requires trust authentication."""
+    settings = {k.strip().lower(): v for k, v in (x.split("=", 1) for x in os.environ["PARTS_TEST_POSTGRES_CONNECTION"].split(";") if "=" in x)}
+    with socket.create_connection((settings["host"], int(settings.get("port", 5432))), timeout=10) as connection, connection.makefile("rb") as source:
+        def send(kind, body):
+            connection.sendall(kind + struct.pack("!i", len(body) + 4) + body)
+
+        def wait_until_ready():
+            error = None
+            while True:
+                kind, length = source.read(1), struct.unpack("!i", source.read(4))[0]
+                body = source.read(length - 4)
+                if kind == b"E":
+                    error = body.decode(errors="replace")
+                if kind == b"E" and b"FATAL" in body or kind == b"R" and body[:4] != bytes(4):
+                    raise RuntimeError(error or "Trust authentication is required")
+                if kind == b"Z":
+                    break
+            if error:
+                raise RuntimeError(error)
+        send(b"", struct.pack("!i", 196608) + f"user\0{settings['username']}\0database\0{settings['database']}\0\0".encode())
+        wait_until_ready()
+        send(b"Q", command.encode() + b"\0")
+        wait_until_ready()
+
+
+POSTGRES = bool(os.environ.get("PARTS_TEST_POSTGRES_CONNECTION"))
+# accepted by the application but rejected by the database: by a constraint in PostgreSQL, LiteDB is limited to 16 MB per record
+REJECTED = "rejected by the database" if POSTGRES else "x" * 17_000_000
+TABLES = {SERVICE: "servicerecords", REPAIR: "collisionrecords", UPGRADE: "upgraderecords", GAS: "gasrecords", PLAN: "planrecords", SUPPLY: "supplyrecords"}
 
 
 class PartsTraceability(unittest.TestCase):
@@ -84,10 +117,16 @@ class PartsTraceability(unittest.TestCase):
         if os.environ.get("PARTS_TEST_POSTGRES_CONNECTION"):
             environment["POSTGRES_CONNECTION"] = os.environ["PARTS_TEST_POSTGRES_CONNECTION"]
         cls.log_path = Path(cls.temp.name) / "server.log"
-        cls.log = cls.log_path.open("w")
-        cls.process = subprocess.Popen([str(Path(os.environ["DOTNET_ROOT"]) / "dotnet"), "CarCareTracker.dll", "--urls", cls.base],
-                                       cwd=cls.app, env=environment, stdout=cls.log, stderr=subprocess.STDOUT)
+        cls.environment = environment
+        cls.start()
         cls.addClassCleanup(cls.stop)
+        cls.prepare()
+
+    @classmethod
+    def start(cls):
+        cls.log = cls.log_path.open("a")
+        cls.process = subprocess.Popen([str(Path(os.environ["DOTNET_ROOT"]) / "dotnet"), "CarCareTracker.dll", "--urls", cls.base],
+                                       cwd=cls.app, env=cls.environment, stdout=cls.log, stderr=subprocess.STDOUT)
         for _ in range(120):
             if cls.process.poll() is not None:
                 raise RuntimeError("Application exited during startup: " + cls.log_path.read_text())
@@ -98,7 +137,6 @@ class PartsTraceability(unittest.TestCase):
                 break
             except (urllib.error.URLError, TimeoutError):
                 time.sleep(0.25)
-        cls.prepare()
 
     @classmethod
     def prepare(cls):
@@ -108,11 +146,14 @@ class PartsTraceability(unittest.TestCase):
             shutil.copy(LEGACY_DATABASE, cls.app / "data" / "temp" / "legacy.db")
             result = cls.get(cls, "/Migration/Import?fileName=temp/legacy.db")
             assert result["success"], result
-        cls.get(cls, "/Admin/GenerateNewToken?emailAddress=alice@example.invalid&autoNotify=false")
-        tokens = cls.get(cls, "/Admin/GetTokenPartialView")
-        token = re.search(r"[0-9a-fA-F]{8}", text(tokens)).group(0)
-        result = cls.post(cls, "/Login/Register", {"userName": "alice", "password": "wonder", "emailAddress": "alice@example.invalid", "token": token})
-        assert result["success"], (result, tokens)
+            sql("".join(f"ALTER TABLE app.{x} ADD CONSTRAINT rejected CHECK (data->>'Notes' IS DISTINCT FROM '{REJECTED}');" for x in TABLES.values()))
+        for name, password in (x.split(":") for x in (ALICE, BOB)):
+            address = f"{name}@example.invalid"
+            cls.get(cls, f"/Admin/GenerateNewToken?emailAddress={address}&autoNotify=false")
+            tokens = cls.get(cls, "/Admin/GetTokenPartialView")
+            token = re.search(r"[0-9a-fA-F]{8}", text(tokens)).group(0)
+            result = cls.post(cls, "/Login/Register", {"userName": name, "password": password, "emailAddress": address, "token": token})
+            assert result["success"], (result, tokens)
 
     @classmethod
     def stop(cls):
@@ -185,7 +226,7 @@ class PartsTraceability(unittest.TestCase):
     def returned(self, mode, record_id, **changes):
         """First part of a record as it is posted when it is returned."""
         part = self.client_history(mode, record_id)[0]
-        return {**{x: part[x] for x in ("id", "quantity", "cost")}, **changes}
+        return {**{x: part[x] for x in ("id", "usageId", "quantity", "cost")}, **changes}
 
     def dialog(self, mode, record_id):
         return self.get(f"/Vehicle/{KIND[mode][2]}?{KIND[mode][3]}={record_id}")
@@ -332,8 +373,7 @@ class PartsTraceability(unittest.TestCase):
         self.assertEqual("3", self.export_usage(vehicle)[0]["OriginalQuantity"])
 
         # returning one part and deleting a record restores the inventory
-        part = self.client_history(UPGRADE, upgrade)[0]
-        self.save(UPGRADE, vehicle, "Umbau", id=upgrade, date="01.07.2026", mileage=2000, deletedRequisitionHistory=[{x: part[x] for x in ("id", "quantity", "cost")}])
+        self.save(UPGRADE, vehicle, "Umbau", id=upgrade, date="01.07.2026", mileage=2000, deletedRequisitionHistory=[self.returned(UPGRADE, upgrade)])
         self.assertEqual("2", self.supplies(vehicle)[oil]["partQuantity"].rstrip("0").rstrip(","))
         self.assertEqual(1, len(self.export_usage(vehicle)))
         self.assertTrue(self.post("/Vehicle/DeleteServiceRecordById", {"serviceRecordId": service})["success"])
@@ -452,6 +492,238 @@ class PartsTraceability(unittest.TestCase):
         self.save(SERVICE, own, "Vom Administrator", id=mixed, deletedRequisitionHistory=[private_part])
         self.assertEqual((5, 50), self.stock(secret, private))
 
+    def state(self, vehicle, *supplies):
+        """Everything that has to remain unchanged if a request fails."""
+        return [{mode: self.records(mode, vehicle) for mode in KIND},
+                {mode: [self.client_history(mode, int(x["id"])) for x in self.records(mode, vehicle)] for mode in KIND},
+                [self.stock(vehicle, x) for x in supplies], [self.supply_history(x) for x in supplies]]
+
+    def delete(self, mode, record, user=ROOT, api=False):
+        """Returns the success and the HTTP status."""
+        try:
+            if api:
+                return self.call(f"/api/vehicle/{KIND[mode][5]}/delete?id={record}", method="DELETE", user=user)["success"], 200
+            return self.post(f"/Vehicle/{KIND[mode][2].replace('Get', 'Delete').replace('ForEdit', '')}", {KIND[mode][3]: record}, user)["success"], 200
+        except urllib.error.HTTPError as error:
+            return json.loads(error.read())["success"], error.code
+
+    def test_failed_record_save_keeps_inventory(self):
+        vehicle = self.vehicle("FAIL-1")
+        for mode in KIND:
+            with self.subTest(mode=mode):
+                supply, other = (self.supply(vehicle, f"F{x}-{mode}", "Teil", "", "10", "100") for x in range(2))
+                record = self.save(mode, vehicle, "Gespeichert", [(supply, "2")])
+                before = self.state(vehicle, supply, other)
+                part = self.returned(mode, record)
+                self.assertFalse(self.try_save(mode, vehicle, "Neu", [(supply, "1"), (other, "3")], notes=REJECTED)["success"])
+                self.assertFalse(self.try_save(mode, vehicle, "Geändert", [(other, "3")], id=record, deletedRequisitionHistory=[part], notes=REJECTED)["success"])
+                self.assertEqual(before, self.state(vehicle, supply, other))
+                # the same request succeeds as soon as the record can be stored
+                self.save(mode, vehicle, "Geändert", [(other, "3")], id=record, deletedRequisitionHistory=[part])
+                self.assertEqual(((10, 100), (7, 70)), (self.stock(vehicle, supply), self.stock(vehicle, other)))
+        # the API reports records that were not stored
+        row = {"date": "30.12.2026", "odometer": "1", "description": "x", "cost": "1", "notes": REJECTED}
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.api(f"/api/vehicle/repairrecords/add?vehicleId={vehicle}", row)
+        self.assertEqual(500, error.exception.code)
+
+    @unittest.skipIf(POSTGRES, "Uses the size limit of LiteDB")
+    def test_failed_inventory_save_keeps_record(self):
+        vehicle = self.vehicle("FAIL-2")
+        small, large = (self.supply(vehicle, f"L-{x}", "Teil", "", "10", "100") for x in range(2))
+        record = self.save(REPAIR, vehicle, "Voll", [(small, "1"), (large, "1")])
+
+        def fill(size):
+            return self.post("/Vehicle/SaveSupplyRecordToVehicleId", flatten({"id": large, "vehicleId": vehicle, "date": "01.12.2026", "partNumber": "L-1", "description": "Teil",
+                                                                            "quantity": "9", "cost": "90", "notes": "x" * size}, "supplyRecord"))
+        # leave less space in the supply than another entry in its history needs
+        low, high = 16_600_000, 16_700_000
+        while high - low > 50:
+            middle = (low + high) // 2
+            try:
+                low, high = (middle, high) if fill(middle)["success"] else (low, middle)
+            except urllib.error.HTTPError:
+                high = middle
+        self.assertGreater(low, 16_600_000)
+        self.assertTrue(fill(low)["success"])
+        before = (self.client_history(REPAIR, record), self.stock(vehicle, small), self.supply_history(small), self.stock(vehicle, large))
+        parts = [{x: part[x] for x in ("id", "usageId", "quantity", "cost")} for part in self.client_history(REPAIR, record)]
+        self.assertFalse(self.try_save(REPAIR, vehicle, "Voll", id=record, deletedRequisitionHistory=parts)["success"])
+        self.assertEqual((False, 200), self.delete(REPAIR, record))
+        self.assertEqual((False, 500), self.delete(REPAIR, record, api=True))
+        self.assertEqual(before, (self.client_history(REPAIR, record), self.stock(vehicle, small), self.supply_history(small), self.stock(vehicle, large)))
+        self.assertTrue(fill(10)["success"])
+        self.assertEqual((True, 200), self.delete(REPAIR, record))
+        self.assertEqual(((10, 100), (10, 100)), (self.stock(vehicle, small), self.stock(vehicle, large)))
+
+    @unittest.skipUnless(POSTGRES, "Uses triggers")
+    def test_any_failed_statement_changes_nothing(self):
+        sql("""CREATE TABLE app.rejected (tablename text, operation text);
+               CREATE FUNCTION app.reject() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 IF EXISTS (SELECT 1 FROM app.rejected WHERE tablename = TG_TABLE_NAME AND operation = TG_OP) THEN RAISE EXCEPTION 'rejected by test'; END IF;
+                 RETURN NULL; END $$;""" + "".join(f"CREATE TRIGGER reject AFTER INSERT OR UPDATE OR DELETE ON app.{x} FOR EACH ROW EXECUTE FUNCTION app.reject();" for x in TABLES.values()))
+        self.addCleanup(sql, "DROP FUNCTION app.reject() CASCADE; DROP TABLE app.rejected;")
+        vehicle = self.vehicle("FAIL-3")
+        supply, other = (self.supply(vehicle, f"T-{x}", "Teil", "", "100", "1000") for x in range(2))
+
+        def fails(table, operation, action):
+            before = self.state(vehicle, supply, other)
+            sql(f"INSERT INTO app.rejected VALUES ('{table}', '{operation}')")
+            try:
+                with self.subTest(table=table, operation=operation):
+                    try:
+                        self.assertFalse(action()["success"])
+                    except urllib.error.HTTPError as error:
+                        self.assertEqual(500, error.code)
+                    self.assertEqual(before, self.state(vehicle, supply, other))
+            finally:
+                sql("DELETE FROM app.rejected")
+
+        for mode in KIND:
+            record = self.save(mode, vehicle, f"Eintrag {mode}", [(supply, "2"), (other, "1")])
+            part = self.returned(mode, record)
+            for table, operation in ((TABLES[mode], "UPDATE"), ("supplyrecords", "UPDATE")):
+                fails(table, operation, lambda: self.try_save(mode, vehicle, "x", [(other, "3")], id=record, deletedRequisitionHistory=[part]))
+                fails(table, operation, lambda: self.try_save(mode, vehicle, "x", [(supply, "3")]))
+            fails(TABLES[mode], "INSERT", lambda: self.try_save(mode, vehicle, "x", [(supply, "3")]))
+            for table, operation in ((TABLES[mode], "DELETE"), ("supplyrecords", "UPDATE")):
+                fails(table, operation, lambda: {"success": self.delete(mode, record)[0]})
+                fails(table, operation, lambda: {"success": self.delete(mode, record, api=True)[0]})
+        # moving records and completing plans neither loses nor duplicates parts
+        repair, plan = (int(self.records(x, vehicle)[0]["id"]) for x in (REPAIR, PLAN))
+        for table, operation in (("collisionrecords", "DELETE"), ("upgraderecords", "INSERT"), ("upgraderecords", "UPDATE")):
+            fails(table, operation, lambda: self.post("/Vehicle/MoveRecords", {"recordIds[0]": repair, "source": "RepairRecord", "destination": "UpgradeRecord"}))
+        for table, operation in (("planrecords", "UPDATE"), ("servicerecords", "INSERT"), ("servicerecords", "UPDATE")):
+            fails(table, operation, lambda: self.post("/Vehicle/UpdatePlanRecordProgress", {"planRecordId": plan, "planProgress": "Done", "odometer": 1}))
+        self.assertTrue(self.post("/Vehicle/UpdatePlanRecordProgress", {"planRecordId": plan, "planProgress": "Done", "odometer": 1})["success"])
+        for mode in KIND:
+            for record in self.records(mode, vehicle):
+                self.assertEqual((True, 200), self.delete(mode, int(record["id"])))
+        self.assertEqual(((100, 1000), (100, 1000)), (self.stock(vehicle, supply), self.stock(vehicle, other)))
+
+    def test_parts_of_deleted_supplies_stay_assigned(self):
+        vehicle = self.vehicle("GONE-1")
+        for mode in KIND:
+            with self.subTest(mode=mode):
+                gone, kept = (self.supply(vehicle, f"{x}-{mode}", "Teil", "", "5", "50") for x in ("GONE", "KEPT"))
+                record = self.save(mode, vehicle, "Eintrag", [(gone, "2"), (kept, "1")])
+                self.assertEqual(2, self.dialog(mode, record).count("returnAssignedPart("))
+                self.assertTrue(self.post("/Vehicle/DeleteSupplyRecordById", {"supplyRecordId": gone})["success"])
+                before = self.client_history(mode, record)
+                parts = [{x: part[x] for x in ("id", "usageId", "quantity", "cost")} for part in before]
+                for returned in (parts[:1], parts, parts[::-1]):
+                    result = self.try_save(mode, vehicle, "Geändert", id=record, deletedRequisitionHistory=returned)
+                    self.assertFalse(result["success"])
+                    self.assertIn("Das Teil bleibt diesem Eintrag zugeordnet", result["message"])
+                    self.assertEqual((before, (4, 40)), (self.client_history(mode, record), self.stock(vehicle, kept)))
+                # the dialog does not offer it, the other part and the record itself can still be changed
+                dialog = html.unescape(self.dialog(mode, record))
+                self.assertEqual(1, dialog.count("returnAssignedPart("))
+                self.assertIn("dieses Teil kann nicht zurückgegeben werden", dialog)
+                self.save(mode, vehicle, "Geändert", id=record, deletedRequisitionHistory=parts[1:])
+                self.assertEqual((before[:1], (5, 50)), (self.client_history(mode, record), self.stock(vehicle, kept)))
+                # deleting the whole record is a deliberate decision
+                self.assertEqual((True, 200), self.delete(mode, record, api=mode in (GAS, PLAN)))
+
+    def test_identical_usages(self):
+        vehicle = self.vehicle("SAME-1")
+        for mode in KIND:
+            with self.subTest(mode=mode):
+                supply = self.supply(vehicle, f"SAME-{mode}", "Teil", "", "10", "100")
+                record = self.save(mode, vehicle, "Doppelt", [(supply, "1"), (supply, "1")])
+                first, second = self.client_history(mode, record)
+                self.assertEqual({**first, "usageId": ""}, {**second, "usageId": ""})
+                self.assertNotEqual(first["usageId"], second["usageId"])
+                request = lambda part: self.try_save(mode, vehicle, "Doppelt", id=record, deletedRequisitionHistory=[part])["success"]
+                self.assertFalse(request({**second, "usageId": ""}), "ambiguous")
+                results = []
+                threads = [threading.Thread(target=lambda: results.append(request(second))) for _ in range(4)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                self.assertEqual([False] * 3 + [True], sorted(results))
+                self.assertFalse(request(second))
+                self.assertEqual(([first], (9, 90)), (self.client_history(mode, record), self.stock(vehicle, supply)))
+                self.assertTrue(request(first))
+                self.assertEqual(([], (10, 100)), (self.client_history(mode, record), self.stock(vehicle, supply)))
+        # generated ids are not found by the search
+        supply = self.supply(vehicle, "", "Teil", "", "1", "1")
+        record = self.save(REPAIR, vehicle, "Suche", [(supply, "1")])
+        self.assertEqual(set(), self.search(vehicle, self.client_history(REPAIR, record)[0]["usageId"]))
+
+    def test_identical_usages_of_earlier_versions(self):
+        vehicle = self.vehicle("SAME-2")
+        records = {}
+        for mode in KIND:
+            supply = self.supply(vehicle, f"OLD-{mode}", "Teil", "", "10", "100")
+            records[mode] = (supply, self.save(mode, vehicle, "Doppelt", [(supply, "1"), (supply, "1")]))
+        # earlier versions did not store ids of usages
+        if POSTGRES:
+            sql("".join(f"""UPDATE app.{x} SET data = regexp_replace(data::text, '"UsageId": "[0-9a-f]+", ', '', 'g')::jsonb WHERE vehicleId = {vehicle};""" for x in TABLES.values()))
+        else:
+            self.stop()
+            for path in (self.app / "data").glob("cartracker*.db"):
+                path.write_bytes(path.read_bytes().replace(b"UsageId", b"UsageXX"))
+            self.start()
+        for mode, (supply, record) in records.items():
+            with self.subTest(mode=mode):
+                first, second = self.client_history(mode, record)
+                self.assertEqual(first, second)
+                self.assertEqual("", first["usageId"])
+                # what the dialog posts after one of two parts was returned
+                request = lambda retained: self.try_save(mode, vehicle, "Doppelt", id=record, requisitionHistory=retained, deletedRequisitionHistory=[first])["success"]
+                self.assertTrue(request([second]))
+                for _ in range(2):
+                    self.assertFalse(request([second]), "repeated request")
+                self.assertEqual(([second], (9, 90)), (self.client_history(mode, record), self.stock(vehicle, supply)))
+                self.assertTrue(request([]))
+                self.assertFalse(request([]))
+                self.assertEqual(([], (10, 100)), (self.client_history(mode, record), self.stock(vehicle, supply)))
+
+    def test_deletion_respects_permissions(self):
+        secret, own = self.vehicle("DELSEC-1"), self.vehicle("DELOWN-1", user=ALICE)
+        shop = self.supply(0, "SHOP-D", "Fett", "", "50", "500")
+        for mode, bulk in zip(KIND, ("ServiceRecord", "RepairRecord", "UpgradeRecord", "GasRecord", None)):
+            with self.subTest(mode=mode):
+                private = self.supply(secret, f"SEC-{mode}", "Privat", "", "5", "50")
+                stock = self.stock(0, shop)
+                mixed = self.save(mode, own, "Vom Administrator", [(shop, "1"), (private, "2")])
+                before = (self.client_history(mode, mixed), self.stock(0, shop), self.stock(secret, private))
+                self.assertFalse(self.try_save(mode, own, "x", user=ALICE, id=mixed, deletedRequisitionHistory=[self.client_history(mode, mixed)[1]])["success"])
+                self.assertEqual((False, 200), self.delete(mode, mixed, ALICE))
+                self.assertEqual((False, 403), self.delete(mode, mixed, ALICE, api=True))
+                if bulk:
+                    mine = self.save(mode, own, "Eigen", user=ALICE)
+                    result = self.post("/Vehicle/DeleteRecords", {"recordIds[0]": mixed, "recordIds[1]": mine, "importMode": bulk}, ALICE)
+                    self.assertFalse(result["success"])
+                self.assertEqual(before, (self.client_history(mode, mixed), self.stock(0, shop), self.stock(secret, private)))
+                self.assertEqual((True, 200), self.delete(mode, mixed))
+                self.assertEqual((stock, (5, 50)), (self.stock(0, shop), self.stock(secret, private)))
+                # shop supplies are shared
+                for api in (False, True):
+                    record = self.save(mode, own, "Eigen", [(shop, "3")], user=ALICE)
+                    self.assertNotEqual(stock, self.stock(0, shop))
+                    self.assertEqual((True, 200), self.delete(mode, record, ALICE, api))
+                    self.assertEqual(stock, self.stock(0, shop))
+
+    def test_household_member_with_delete_permission(self):
+        own, secret = self.vehicle("HOUSE-1", user=ALICE), self.vehicle("HOUSE-2")
+        supply, private = self.supply(own, "H-1", "Teil", "", "5", "50"), self.supply(secret, "H-2", "Privat", "", "5", "50")
+        records = [self.save(mode, own, "Eintrag", [(supply, "1")], user=ALICE) for mode in (REPAIR, GAS)]
+        mixed = self.save(SERVICE, own, "Gemischt", [(private, "1")])
+        self.assertTrue(self.post("/Home/AddUserToHousehold", {"username": "bob"}, ALICE)["success"])
+        member = re.search(r"modifyUserHousehold\((\d+)", self.get("/Home/GetHouseholdModal", ALICE)).group(1)
+        self.assertTrue(self.post("/Home/ModifyUserHouseholdPermissions", {"userId": member, "permissions[0]": "Delete"}, ALICE))
+        # may delete records including their parts, but neither edit them nor change the inventory of other vehicles
+        self.assertFalse(self.try_save(REPAIR, own, "x", user=BOB, id=records[0], deletedRequisitionHistory=[self.returned(REPAIR, records[0])])["success"])
+        self.assertEqual((False, 200), self.delete(SERVICE, mixed, BOB))
+        self.assertEqual((False, 403), self.delete(SERVICE, mixed, BOB, api=True))
+        self.assertEqual(((3, 30), (4, 40)), (self.stock(own, supply), self.stock(secret, private)))
+        self.assertEqual((True, 200), self.delete(REPAIR, records[0], BOB))
+        self.assertEqual((True, 200), self.delete(GAS, records[1], BOB, api=True))
+        self.assertEqual((5, 50), self.stock(own, supply))
+
     def test_legacy_deleted_and_empty(self):
         vehicle = self.vehicle("LEG-1")
         plain = self.save(REPAIR, vehicle, "Ohne Teile")
@@ -486,6 +758,10 @@ class PartsTraceability(unittest.TestCase):
         repair = self.save(REPAIR, vehicle, "Riementausch", [(belt, "1")])
         self.assertTrue(self.post("/Vehicle/DuplicateRecords", {"recordIds[0]": repair, "importMode": "RepairRecord"})["success"])
         self.assertEqual(1, len(self.export_usage(vehicle)))
+        fuel = self.save(GAS, vehicle, "", [(belt, "1")])
+        self.assertTrue(self.post("/Vehicle/DuplicateRecords", {"recordIds[0]": fuel, "importMode": "GasRecord"})["success"])
+        self.assertEqual(2, len(self.export_usage(vehicle)))
+        self.assertEqual((True, 200), self.delete(GAS, fuel))
         self.post("/Vehicle/MoveRecords", {"recordIds[0]": repair, "source": "RepairRecord", "destination": "UpgradeRecord"})
         rows = self.export_usage(vehicle)
         self.assertEqual(["UpgradeRecord"], [x["RecordType"] for x in rows])
@@ -620,6 +896,22 @@ class PartsTraceability(unittest.TestCase):
         repeat(self.write_csv(rows[::-1]))
         for supply in unrelated:
             self.assertEqual((7, 70), self.stock(vehicle, supply))
+
+    def test_failed_import_is_reported(self):
+        vehicle = self.vehicle("IMP-4")
+        existing = self.supply(vehicle, "UN-1", "Fremdteil", "", "1", "1")
+        rows = [{"SupplyId": supply, "Date": "01.12.2026", "PartNumber": number, "PartSupplier": "", "PartQuantity": "1", "Description": f"Import {number}", "Cost": "5", "Notes": notes}
+                for supply, number, notes in (("", "A-1", ""), (str(existing), "B-2", REJECTED), ("", "C-3", ""), ("", "D-4", REJECTED))]
+        result = self.import_csv(SUPPLY, vehicle, self.write_csv(rows))
+        self.assertFalse(result["success"], result["message"])
+        self.assertEqual("Importiert: 2, Übersprungen: 0, Konflikte: 0, Fehlgeschlagen: 2", result["message"])
+        self.assertEqual([(False, "Zeile 3 (Import B-2)"), (False, "Zeile 5 (Import D-4)")], [(x["success"], x["message"].split(":")[0]) for x in result["additionalData"]])
+        self.assertTrue(all("konnte nicht gespeichert werden" in x["message"] for x in result["additionalData"]))
+        self.assertEqual(["A-1", "C-3", "UN-1"], sorted(x["partNumber"] for x in self.supplies(vehicle).values()))
+        # files without ids report failures as well
+        result = self.import_csv(SUPPLY, vehicle, self.write_csv([{k: v for k, v in rows[1].items() if k != "SupplyId"}]))
+        self.assertEqual((False, "Importiert: 0, Übersprungen: 0, Konflikte: 0, Fehlgeschlagen: 1"), (result["success"], result["message"]))
+        self.assertEqual(3, len(self.supplies(vehicle)))
 
     def test_api_and_translations(self):
         vehicle, supplies, repair = self.acceptance("API-1")

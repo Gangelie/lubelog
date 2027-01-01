@@ -27,11 +27,24 @@ Every dialog has its own list of assigned, selected and returned parts. If an ex
 The server compares returned parts with the stored record, the list sent by the browser is not trusted:
 
 - Only parts assigned to the stored record can be returned, each entry once and with its stored quantity and cost.
-- The user needs access to the vehicle of the supply. Shop supplies remain shared between all users.
+- Every usage has its own id, so that repeating a request never returns another usage with the same quantity and cost. Entries of earlier versions have no id and are not changed. Identical ones are compared by their number: the request is rejected if the dialog was opened before one of them was returned.
+- A part whose supply was deleted can not be returned. It remains assigned to the record and the dialog does not offer to return it.
 - Newly used quantities must be positive and in stock.
 - If any part is rejected, nothing is saved and the inventory is not changed.
 
-Requests that change the inventory are processed one after another, so that sending the same request twice cannot return parts twice. This applies to a single server process.
+Stock, usage history and the record are stored in one database transaction, for LiteDB and PostgreSQL. If the database reports an error, none of them is changed. This also applies to deleting and moving records and to completing plans. Attachments, reminders and automatic odometer records are not part of the transaction, the latter two are only updated after the record was saved.
+
+### Permissions
+
+The same rules apply to using and returning parts and to deleting records, in the web interface and in the API:
+
+- Shop supplies are shared between all users.
+- Supplies of the vehicle of the record require the permission for the action itself, e.g. to delete records of this vehicle.
+- Supplies of any other vehicle require the permission to edit that vehicle. A record with such a part can not be deleted without it, because its parts would be returned to that inventory.
+
+Deleting a record returns all of its parts. Parts whose supply was deleted are removed together with the record. If several records are deleted at once, every record is handled separately and the first error is reported.
+
+Requests that change the inventory are processed one after another, so that sending the same request twice cannot return parts twice. This applies to a single server process, PostgreSQL additionally locks the affected rows.
 
 The parts of a completed plan belong to the record created from it. They are read-only in the plan, the plan cannot be reopened, and deleting it does not return them.
 
@@ -76,6 +89,8 @@ Supplies in files with a `SupplyId` column are compared with the existing suppli
 
 Importing the same file again never adds supplies that were imported with a new id before, they are reported as conflicts. This no longer applies if the date, part number, description or supplier of the supply was edited in the meantime.
 
+Rows rejected by the database are listed with their row number and counted as failed. The import is then not reported as successful, all other rows are imported.
+
 Clear the `SupplyId` of a row to import it regardless. Service, repair and upgrade imports work as before: additional columns are ignored, no parts are assigned, and importing the same file twice creates the records twice.
 
 ## Translations
@@ -84,6 +99,8 @@ English, German and Czech labels are included in `wwwroot/defaults`. German and 
 
 ## Known limitations
 
+- Deleting a whole vehicle does not return shop supplies used in its records, which is unchanged upstream behavior.
+- Only the import of supplies reports rows rejected by the database.
 - Entries created before part numbers or suppliers were stored show what is available. The supplier is looked up in the supply if it still exists.
 - The remaining cost of a supply is rounded to three decimals with every usage, which is unchanged upstream behavior. Returning parts can leave a remainder below 0.001 per usage.
 - Unsaved changes are kept in the browser page only. They are lost when the page is reloaded or left.
@@ -98,4 +115,4 @@ DOTNET_ROOT=/path/to/dotnet python3 tests/parts_traceability_integration.py /tmp
 
 Set `PARTS_TEST_POSTGRES_CONNECTION` to use a disposable PostgreSQL database instead of LiteDB, and `PARTS_TEST_CHROMIUM` to the path of Chromium to include the browser tests.
 
-The PostgreSQL database has to be empty, because `tests/fixtures/legacy_parts.db` is imported into it. The fixture contains synthetic records written by an earlier version.
+The PostgreSQL database has to be empty, because `tests/fixtures/legacy_parts.db` is imported into it. It also has to allow connections without a password (`trust`), because the tests add a constraint and triggers to cause database errors. The fixture contains synthetic records written by an earlier version.
