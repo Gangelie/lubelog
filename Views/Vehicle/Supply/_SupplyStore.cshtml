@@ -15,49 +15,45 @@
     resetSuppliesModal();
     function GetCaller() {
         return { 
-            tab: '@Model.Tab',
-            addToSum: @Model.AdditionalSupplies.ToString().ToLower()
+            tab: '@Model.Tab'
         };
     }
     function resetSuppliesModal() {
         $("#inputSuppliesModalContent").html("");
     }
-    function setCostInputWithSupplySum(selectedSum, input){
-        var addToSum = GetCaller().addToSum;
-        if (addToSum){
-            //sum of all requisitioned supplies
-            var currentSum = supplyUsageHistory.length > 0 ? supplyUsageHistory.map(x => globalParseFloat(x.cost)).reduce((a,b) => a + b) : 0;
-            selectedSum = globalParseFloat(selectedSum);
-            var newSum = currentSum + selectedSum;
-            input.val(globalFloatToString(newSum.toFixed(2)));
-        } else {
-            input.val(selectedSum);
-        }
-    }
-    function selectSupplies() {
-        var selectedSupplyResult = getSuppliesAndQuantity();
-        var caller = GetCaller().tab;
-        switch (caller) {
+    function getCostInputId() {
+        switch (GetCaller().tab) {
             case "ServiceRecord":
-                setCostInputWithSupplySum(selectedSupplyResult.totalSum, $('#serviceRecordCost'));
-                break;
+                return 'serviceRecordCost';
             case "RepairRecord":
-                setCostInputWithSupplySum(selectedSupplyResult.totalSum, $('#collisionRecordCost'));
-                break;
+                return 'collisionRecordCost';
             case "UpgradeRecord":
-                setCostInputWithSupplySum(selectedSupplyResult.totalSum, $('#upgradeRecordCost'));
-                break;
+                return 'upgradeRecordCost';
             case "PlanRecord":
             case "PlanRecordTemplate":
-                setCostInputWithSupplySum(selectedSupplyResult.totalSum, $('#planRecordCost'));
-                break;
+                return 'planRecordCost';
             case "GasRecord":
-                setCostInputWithSupplySum(selectedSupplyResult.totalSum, $('#gasRecordCost'));
-                break;
+                return 'gasRecordCost';
         }
-        selectedSupplies = getSuppliesAndQuantity().selectedSupplies;
+    }
+    function applySupplySelection() {
+        var selectedSupplyResult = getSuppliesAndQuantity();
+        if (GetCaller().tab == "PlanRecordTemplate") {
+            //templates only store the selection, their cost is always the sum of it.
+            $(`#${getCostInputId()}`).val(selectedSupplyResult.totalSum);
+        } else {
+            setPendingParts(selectedSupplyResult, getCostInputId());
+        }
+        selectedSupplies = selectedSupplyResult.selectedSupplies;
         copySuppliesAttachments = $("#inputCopySuppliesAttachments").is(':checked');
+    }
+    function selectSupplies() {
+        applySupplySelection();
         hideSuppliesModal();
+    }
+    function deselectSupply(supplyId) {
+        $(`.supply-store-row input[type=checkbox][value='${supplyId}']`).prop('checked', false).trigger('change');
+        applySupplySelection();
     }
     function hideParentModal(){
         var caller = GetCaller().tab;

@@ -1175,3 +1175,74 @@ html[data-bs-theme="dark"] .swal2-validation-message {
         min-height: 0;
     }
 }
+
+
+/* Parts traceability */
+.parts-table td {
+    overflow-wrap: break-word;
+}
+@media (min-width: 576px) {
+    .parts-table .parts-number {
+        white-space: nowrap;
+    }
+}
+.parts-section-toggle .bi-chevron-down {
+    display: inline-block;
+    transition: transform .2s ease;
+}
+.parts-section-toggle.collapsed .bi-chevron-down {
+    transform: rotate(-90deg);
+}
+.parts-list {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 575.98px) {
+    .parts-table,
+    .parts-table tbody {
+        display: block;
+    }
+    .parts-table thead {
+        display: none;
+    }
+    .parts-table tbody tr {
+        display: block;
+        border: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color);
+        border-radius: var(--bs-border-radius);
+        margin-bottom: 0.5rem;
+    }
+    .parts-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        border-bottom-width: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+    .parts-table tbody td:last-child {
+        justify-content: flex-end;
+    }
+    .parts-table tbody td[data-label]:last-child {
+        justify-content: space-between;
+    }
+    .parts-table tbody td[data-label]::before {
+        content: attr(data-label);
+        font-weight: 600;
+        text-align: left;
+        flex-shrink: 0;
+        max-width: 50%;
+    }
+    .parts-section .btn-danger {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+@media print {
+    .parts-list details:not([open])::details-content {
+        content-visibility: visible;
+        display: block;
+    }
+    .parts-list summary {
+        display: none;
+    }
+}
