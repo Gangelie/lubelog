@@ -1,0 +1,25 @@
+@using CarCareTracker.Helper
+@inject IConfigHelper config
+@inject ITranslationHelper translator
+@model List<PartUsage>
+@{
+    const int visibleUsages = 3;
+    var userLanguage = config.GetUserConfig(User).UserLanguage;
+}
+@* all entries are part of the page, so that the search within the tab finds them *@
+<div class="parts-list">
+    @foreach (PartUsage usage in Model.Take(visibleUsages))
+    {
+        <div><a href="@PartsHelper.GetRecordUrl(usage)" onclick="noPropagation()">@usage.UsageDate.ToShortDateString() - @usage.RecordDescription</a></div>
+    }
+    @if (Model.Count > visibleUsages)
+    {
+        <details onclick="noPropagation()" onmouseup="noPropagation()" ontouchstart="noPropagation()" ontouchend="noPropagation()">
+            <summary class="text-body-secondary">+@(Model.Count - visibleUsages) @translator.Translate(userLanguage, "more")</summary>
+            @foreach (PartUsage usage in Model.Skip(visibleUsages))
+            {
+                <div><a href="@PartsHelper.GetRecordUrl(usage)">@usage.UsageDate.ToShortDateString() - @usage.RecordDescription</a></div>
+            }
+        </details>
+    }
+</div>

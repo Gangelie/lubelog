@@ -14,7 +14,7 @@
     @if (Model.Count > visibleParts)
     {
         <details onclick="noPropagation()" onmouseup="noPropagation()" ontouchstart="noPropagation()" ontouchend="noPropagation()">
-            <summary class="text-secondary">+@(Model.Count - visibleParts) @translator.Translate(userLanguage, "more")</summary>
+            <summary class="text-body-secondary">+@(Model.Count - visibleParts) @translator.Translate(userLanguage, "more")</summary>
             @foreach (SupplyUsageHistory part in Model.Skip(visibleParts))
             {
                 <div>@PartsHelper.FormatDecimal(part.Quantity)x @PartsHelper.GetPartLabel(part.PartNumber, part.Description)</div>

@@ -226,10 +226,7 @@
                             <td data-label="@translator.Translate(userLanguage, "Last Used Date")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="lastuseddate">@(history.LastUsage?.UsageDate.ToShortDateString())</td>
                             <td data-label="@translator.Translate(userLanguage, "Last Used Odometer")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="lastusedodometer">@history.LastUsage?.Odometer</td>
                             <td data-label="@translator.Translate(userLanguage, "Used In")" class="col-2 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="usedin">
-                                @foreach (PartUsage usage in history.Usages)
-                                {
-                                    <div class="text-truncate"><a href="@PartsHelper.GetRecordUrl(usage)" onclick="noPropagation()">@usage.UsageDate.ToShortDateString() - @usage.RecordDescription</a></div>
-                                }
+                                @await Html.PartialAsync("Supply/_UsedInColumn", history.Usages)
                             </td>
                             <td data-label="@translator.Translate(userLanguage, "Attachments")" class="col-1 flex-grow-1 flex-shrink-1 text-truncate" style='display:none;' data-column="attachments">@await Html.PartialAsync("_AttachmentColumn", supplyRecord.Files)</td>
                             <td data-label="@translator.Translate(userLanguage, "Notes")" class="col-2 flex-grow-1 flex-shrink-1 @noteColumnStyle" data-column="notes">@StaticHelper.TruncateStrings(supplyRecord.Notes, noteColumnLength)</td>

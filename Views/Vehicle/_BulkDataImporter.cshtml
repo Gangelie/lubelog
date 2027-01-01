@@ -57,7 +57,7 @@
         //messages contain text from the uploaded file
         $('.importValidationError').append($("<div class='p-2 fw-bold'></div>").text(data.message));
         data.additionalData.map(x => {
-            $('.importValidationError').append($(`<div class='p-2 ${x.success ? "text-success" : "text-danger"}'></div>`).text(x.message));
+            $('.importValidationError').append($(`<div class='p-2 ${x.success ? "text-success-emphasis" : "text-danger-emphasis"}'></div>`).text(x.message));
         });
         return true;
     }
