@@ -50,5 +50,6 @@
   "This_plan_is_already_completed": "Dieser Plan ist bereits abgeschlossen",
   "Supply_Transaction_History": "Buchungsverlauf",
   "The_supply_of_a_returned_part_does_not_exist_anymore._The_part_remains_assigned_to_this_record._Please_reload_the_page": "Das ursprüngliche Ersatzteil eines zurückgegebenen Teils ist nicht mehr vorhanden. Das Teil bleibt diesem Eintrag zugeordnet. Bitte die Seite neu laden",
-  "The_supply_does_not_exist_anymore,_this_part_can_not_be_returned": "Das ursprüngliche Ersatzteil ist nicht mehr vorhanden, dieses Teil kann nicht zurückgegeben werden"
+  "The_supply_does_not_exist_anymore,_this_part_can_not_be_returned": "Das ursprüngliche Ersatzteil ist nicht mehr vorhanden, dieses Teil kann nicht zurückgegeben werden",
+  "This_record_contains_a_part_from_the_inventory_of_a_vehicle_you_can_not_edit": "Dieser Eintrag enthält ein Teil aus dem Bestand eines Fahrzeugs, das Sie nicht bearbeiten dürfen"
 }

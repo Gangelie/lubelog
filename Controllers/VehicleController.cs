@@ -937,6 +937,7 @@ namespace CarCareTracker.Controllers
                                 return Json(OperationResponse.Failed("Access Denied"));
                             }
                             existingRecord.Id = default;
+                            existingRecord.RequisitionHistory = new List<SupplyUsageHistory>();
                             result = _gasRecordDataAccess.SaveGasRecordToVehicle(existingRecord);
                         }
                         break;

@@ -124,7 +124,7 @@ namespace CarCareTracker.Controllers
             {
                 return OperationResponse.Succeed(successMessage);
             }
-            Response.StatusCode = error == StaticHelper.GenericErrorMessage ? 500 : 400;
+            Response.StatusCode = error == StaticHelper.GenericErrorMessage ? 500 : (error == InventoryLogic.NoAccessMessage ? 403 : 400);
             return OperationResponse.Failed(_translator.Translate(_config.GetUserConfig(User).UserLanguage, error));
         }
         [HttpGet]

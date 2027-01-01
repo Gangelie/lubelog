@@ -24,6 +24,7 @@ namespace CarCareTracker.Logic
     }
     public class InventoryLogic : IInventoryLogic
     {
+        public const string NoAccessMessage = "This record contains a part from the inventory of a vehicle you can not edit";
         private readonly IInventoryDataAccess _inventoryDataAccess;
         private readonly ISupplyRecordDataAccess _supplyRecordDataAccess;
         private readonly IUserLogic _userLogic;
@@ -94,7 +95,7 @@ namespace CarCareTracker.Logic
                 var error = RequisitionSupplies(transaction, userId, record, changes);
                 if (error == string.Empty)
                 {
-                    error = RestoreSupplies(transaction, userId, returnedParts, changes.Description, true);
+                    error = RestoreSupplies(transaction, userId, record, returnedParts, changes.Description, true);
                 }
                 if (error == string.Empty)
                 {
@@ -116,7 +117,7 @@ namespace CarCareTracker.Logic
                 //parts of a completed plan belong to the record created from it.
                 if (storedRecord is not PlanRecord { Progress: PlanProgress.Done })
                 {
-                    var error = RestoreSupplies(transaction, userId, storedRecord.RequisitionHistory, description, false);
+                    var error = RestoreSupplies(transaction, userId, storedRecord, storedRecord.RequisitionHistory, description, false);
                     if (error != string.Empty)
                     {
                         return error;
@@ -189,10 +190,13 @@ namespace CarCareTracker.Logic
             return changes.Returned.Where(x => string.IsNullOrEmpty(x.UsageId)).Select(GetKey).Distinct()
                 .Any(key => storedParts.Count(x => GetKey(x) == key) != changes.Returned.Concat(changes.Retained).Count(x => GetKey(x) == key));
         }
-        //shop supplies are shared by all users.
-        private bool CanUseSupply(int userId, SupplyRecord supply)
+        /// <summary>
+        /// Applies to everything that changes the stock: shop supplies are shared by all users, access to the vehicle of the record was already checked
+        /// by the caller for the requested operation, and supplies of any other vehicle require the permission to edit that vehicle.
+        /// </summary>
+        private bool CanUseSupply(int userId, IInventoryRecord record, SupplyRecord supply)
         {
-            return supply.VehicleId == default || _userLogic.UserCanEditVehicle(userId, supply.VehicleId, HouseholdPermission.Edit);
+            return supply.VehicleId == default || supply.VehicleId == record.VehicleId || _userLogic.UserCanEditVehicle(userId, supply.VehicleId, HouseholdPermission.Edit);
         }
         private string RequisitionSupplies(IInventoryTransaction transaction, int userId, IInventoryRecord record, SupplyChanges changes)
         {
@@ -203,7 +207,7 @@ namespace CarCareTracker.Logic
                 {
                     return "A selected supply does not exist anymore";
                 }
-                if (!CanUseSupply(userId, supply) || (supply.VehicleId == default && !_config.GetServerEnableShopSupplies()))
+                if (!CanUseSupply(userId, record, supply) || (supply.VehicleId == default && !_config.GetServerEnableShopSupplies()))
                 {
                     return "Access Denied";
                 }
@@ -246,7 +250,7 @@ namespace CarCareTracker.Logic
         }
         /// <param name="retainsRecord">The record would lose the part without it being in the inventory again.
         /// If the record itself is deleted there is nothing left to return such a part from.</param>
-        private string RestoreSupplies(IInventoryTransaction transaction, int userId, List<SupplyUsageHistory> parts, string description, bool retainsRecord)
+        private string RestoreSupplies(IInventoryTransaction transaction, int userId, IInventoryRecord record, List<SupplyUsageHistory> parts, string description, bool retainsRecord)
         {
             //older entries are not linked to a supply.
             foreach (SupplyUsageHistory part in parts.Where(x => x.Id != default))
@@ -261,9 +265,9 @@ namespace CarCareTracker.Logic
                     _logger.LogWarning($"Unable to find supply with id {part.Id}");
                     continue;
                 }
-                if (!CanUseSupply(userId, supply))
+                if (!CanUseSupply(userId, record, supply))
                 {
-                    return "Access Denied";
+                    return NoAccessMessage;
                 }
                 supply.Quantity += part.Quantity;
                 supply.Cost += part.Cost;
